@@ -1,0 +1,42 @@
+name: odoo19-reference
+services:
+  db:
+    image: postgres:16@sha256:9e2cf6287f25c3151f4c9421ccce2b17f3e60061c111a29165e0d2cdd9ff0a97
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: odoo
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?run make env}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "odoo", "-d", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  web:
+    image: odoo:19.0@sha256:bbd1adfd309c51fe0f37bb5393cd7af7daf4b0618abffefea7809659a33d73a0
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      HOST: db
+      USER: odoo
+      PASSWORD: ${DB_PASSWORD:?}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      SHOPPER_PASSWORD: ${SHOPPER_PASSWORD:?}
+      STORE_PORT: ${PORT:-8069}
+    ports:
+      - "127.0.0.1:${PORT:-8069}:8069"
+    volumes:
+      - filestore:/var/lib/odoo
+      - ./config/odoo.conf:/etc/odoo/odoo.conf:ro
+      - ./addons:/mnt/extra-addons:ro
+      - ./scripts:/store:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8069/web/login"]
+      interval: 10s
+      timeout: 8s
+      retries: 18
+volumes:
+  database:
+  filestore:
