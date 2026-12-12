@@ -70,6 +70,7 @@ Precedence: a non-empty environment variable, which applies to **every** website
 | `KOUNT_WEBHOOK_MAX_AGE_SECONDS` | `2700` | Oldest accepted webhook timestamp |
 | `KOUNT_WEBHOOK_MAX_FUTURE_SKEW_SECONDS` | `300` | Newest accepted webhook timestamp |
 | `KOUNT_DDC_WAIT_MS` | `3000` | Longest checkout wait for device collection |
+| `KOUNT_WEBHOOK_BASE_URL` | website URL | Public HTTPS origin (scheme and host only) that reaches this store's webhook, such as a tunnel. Set automatically by `make kount-tunnel` |
 | `KOUNT_TEST_DOUBLE_URL` | — | Development only, Settings only, SANDBOX only: send token and order requests to a loopback, `.localhost` or `.test` host |
 
 Environment values reach the Odoo container only from an optional, gitignored `kount.env` file next to `docker-compose.yml`. Copy [kount.env.example](kount.env.example). Compose deliberately does **not** read `KOUNT_*` variables from your shell: credentials exported for other tools, such as the Kount Developer MCP, are therefore never inherited by the store. After editing `kount.env`, run `docker compose up -d` to recreate the web container. Settings changes apply to the next payment, and saving them clears cached tokens.
@@ -93,6 +94,29 @@ make start
   - **Kount: send payment lifecycle updates** (every 2 minutes) sends payment updates.
   Odoo also triggers both immediately when there is work. They need Odoo's cron runner, which is enabled in this image.
 
+### Exposing the webhook with a Cloudflare tunnel
+
+Kount must reach `/kount/webhook` over public HTTPS. On a developer machine:
+
+```bash
+make kount-tunnel          # start; prints the webhook URL to register in the Kount portal
+make kount-tunnel-status   # public URL, plus a check that only the webhook path is reachable
+make kount-tunnel-stop     # stop; Odoo's webhook URL goes back to the website URL
+```
+
+`make kount-tunnel` starts the `kount-webhook-gate` Compose service (profile `kount-tunnel`, loopback port `PORT + 1000`). The gate forwards exactly `POST /kount/webhook`, with bodies up to 1 MiB, to Odoo and answers 404 to everything else. The storefront, login, admin and database manager are therefore never exposed. The script then runs a Cloudflare quick tunnel from the locally installed `cloudflared` (`brew install cloudflared`; no Cloudflare account needed) to the gate. It saves the tunnel's `https://….trycloudflare.com` origin as the first website's **Public webhook base URL**, and the webhook URL in Settings follows it. Tunnel state and logs are kept in the gitignored `.kount-tunnel/`.
+
+A quick tunnel's hostname changes on every start, so you have to update the webhook URL in the Kount portal each time, and quick tunnels come with no uptime guarantee. For a fixed URL, use a named tunnel on a domain you control in Cloudflare:
+
+```bash
+cloudflared tunnel login
+cloudflared tunnel create kount-odoo
+cloudflared tunnel route dns kount-odoo kount-webhook.example.com
+cloudflared tunnel run --url http://127.0.0.1:9071 kount-odoo   # gate port = PORT + 1000
+```
+
+Start the gate with `docker compose --profile kount-tunnel up -d kount-webhook-gate`, then set **Public webhook base URL** to `https://kount-webhook.example.com` (or `KOUNT_WEBHOOK_BASE_URL` in `kount.env`) and register the URL once. Incoming webhooks are matched to the website whose public webhook base URL has the request's hostname, and that website's public key verifies them.
+
 ### Operating it
 
 - **Sales → Reporting → Kount → Evaluations.**
@@ -110,7 +134,7 @@ make start
 | Item | Who | Status |
 | --- | --- | --- |
 | Kount 360 Sandbox client ID and API key in `kount.env` (or Settings) on the store host | Merchant/Kount account owner | Pending |
-| A public HTTPS URL for the store (Odoo `web.base.url`); Kount cannot reach `localhost` | Store operator / hosting | Pending. Settings warns while the URL is not HTTPS |
+| A public HTTPS URL that reaches `/kount/webhook`; Kount cannot reach `localhost`. For development, `make kount-tunnel` (Cloudflare quick tunnel, webhook path only) | Store operator / hosting | Tooling ready; not started. Settings warns while the URL is not HTTPS |
 | Register the webhook URL shown read-only in Settings (`<base>/kount/webhook`) in the Kount portal for order status / reviewer decision events | Kount portal administrator | Pending |
 | Copy the portal's webhook public key into `KOUNT_WEBHOOK_PUBLIC_KEY`, then compare the fingerprint in Settings | Kount portal administrator + store operator | Pending |
 | Allow outbound HTTPS from Odoo to `login-uat.equifax.com` and `api-sandbox.kount.com` (Production: `login.equifax.com`, `api.kount.com`). Allow the browser to load `tst.kaptcha.com` (Production `ssl.kaptcha.com`), including in any Content-Security-Policy | Hosting / network | Pending |

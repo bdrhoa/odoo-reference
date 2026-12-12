@@ -68,6 +68,9 @@ class ResConfigSettings(models.TransientModel):
                                                            store=True, readonly=False)
     kount_ddc_wait_ms = fields.Integer('Device collection wait (ms)',
                                        compute='_compute_kount_ddc_wait_ms', store=True, readonly=False)
+    kount_webhook_base_url = fields.Char('Public webhook base URL',
+                                         compute='_compute_kount_webhook_base_url', store=True,
+                                         readonly=False)
     kount_test_double_url = fields.Char('Test double URL', compute='_compute_kount_test_double_url',
                                         store=True, readonly=False)
     kount_env_locked = fields.Char(compute='_compute_kount_status')
@@ -93,7 +96,7 @@ class ResConfigSettings(models.TransientModel):
             settings.kount_api_key_set = bool(website and website.sudo().kount_api_key) or \
                 'KOUNT_API_KEY' in locked
             settings.kount_channel = website.name if website else False
-            settings.kount_webhook_url = website.kount_webhook_url() if website else False
+            settings.kount_webhook_url = website.sudo().kount_webhook_url() if website else False
             try:
                 cfg = build_config(stored_values(website), channel=website.name if website else '')
             except KountConfigError as exc:

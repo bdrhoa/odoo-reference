@@ -54,6 +54,7 @@ As administrator open [developer mode](http://localhost:8069/odoo?debug=1), then
 | `make seed` | Stop web and refresh seeded records. Follow with start |
 | `make source`, `make tools` | Extract code or reinstall browser tooling |
 | `make test` | Run serial browser and Odoo ORM checks against the running store, including Kount checkout against a local stub |
+| `make kount-tunnel`, `make kount-tunnel-status`, `make kount-tunnel-stop` | Expose only the Kount webhook through a Cloudflare quick tunnel and show its URL (see KOUNT.md) |
 | `make reset CONFIRM=DELETE` | Remove this Compose project's containers, network and both data volumes |
 | `make rebuild CONFIRM=DELETE` | Reset, set up and start again |
 

@@ -45,8 +45,9 @@ class KountWebhookController(http.Controller):
             _logger.info('Kount webhook test ping (%d bytes)', len(body))
             return _reply(200, 'test_ping')
 
-        # The receiving website (resolved from the request's domain) supplies the exact key.
-        website = request.env['website'].sudo().get_current_website()
+        # The receiving website supplies the exact key: matched by its public webhook origin
+        # (e.g. a tunnel hostname), else the website serving the request's domain.
+        website = request.env['website'].sudo()._kount_website_for_host(request.httprequest.host)
         try:
             cfg = get_config(request.env, website)
         except KountConfigError:

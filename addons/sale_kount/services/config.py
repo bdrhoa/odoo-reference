@@ -106,6 +106,19 @@ def _double_url(value):
     return text.rstrip('/')
 
 
+def _public_origin(value):
+    """Public HTTPS origin Kount posts webhooks to, e.g. https://abc.trycloudflare.com."""
+    text = str(value).strip().rstrip('/')
+    if not text:
+        return ''
+    parts = urlsplit(text)
+    if parts.scheme != 'https' or not parts.hostname:
+        raise ValueError('expected an https:// URL')
+    if parts.path or parts.query or parts.fragment or parts.username or parts.password:
+        raise ValueError('expected only scheme and host, e.g. https://store.example.com')
+    return f'https://{parts.netloc.lower()}'
+
+
 @dataclass(frozen=True)
 class Setting:
     name: str
@@ -141,6 +154,9 @@ SETTINGS = [
             help='How far in the future an X-Event-Timestamp may be.'),
     Setting('KOUNT_DDC_WAIT_MS', _int_range(0, 15000), '3000', label='Device collection wait (ms)',
             help='Longest time checkout waits for device data collection to finish.'),
+    Setting('KOUNT_WEBHOOK_BASE_URL', _public_origin, '', label='Public webhook base URL',
+            help='Public HTTPS origin that reaches this store\'s /kount/webhook (for example a '
+                 'Cloudflare tunnel). Empty: the website URL is used.'),
     Setting('KOUNT_TEST_DOUBLE_URL', _double_url, '', label='Test double URL',
             help='SANDBOX only. Sends token and order requests to a local test double instead of Kount.'),
 ]
@@ -197,6 +213,7 @@ class KountConfig:
     webhook_future_skew: int
     ddc_wait_ms: int
     test_double_url: str
+    webhook_base_url: str
     sources: dict
 
     @property
@@ -303,6 +320,7 @@ def build_config(stored=None, environ=None, channel=''):
         webhook_future_skew=parsed['KOUNT_WEBHOOK_MAX_FUTURE_SKEW_SECONDS'],
         ddc_wait_ms=parsed['KOUNT_DDC_WAIT_MS'],
         test_double_url=parsed['KOUNT_TEST_DOUBLE_URL'],
+        webhook_base_url=parsed['KOUNT_WEBHOOK_BASE_URL'],
         sources={name: source for name, (_value, source) in raw.items()},
     )
 

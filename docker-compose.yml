@@ -42,6 +42,23 @@ services:
       interval: 10s
       timeout: 8s
       retries: 18
+  # Webhook-only gate for a public tunnel (scripts/kount_tunnel.sh). Off unless the
+  # kount-tunnel profile is started; listens on loopback and forwards only POST /kount/webhook.
+  kount-webhook-gate:
+    profiles: ["kount-tunnel"]
+    image: odoo:19.0@sha256:bbd1adfd309c51fe0f37bb5393cd7af7daf4b0618abffefea7809659a33d73a0
+    entrypoint: ["python3", "-I", "/store/kount_webhook_gate.py"]
+    environment:
+      GATE_PORT: "8080"
+      UPSTREAM: http://web:8069
+    depends_on:
+      web:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${KOUNT_GATE_PORT:-9069}:8080"
+    volumes:
+      - ./scripts:/store:ro
+    restart: unless-stopped
 volumes:
   database:
   filestore:

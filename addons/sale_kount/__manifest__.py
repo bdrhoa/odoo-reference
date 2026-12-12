@@ -1,6 +1,6 @@
 {
     'name': 'Kount 360 Fraud Prevention',
-    'version': '19.0.1.1.0',
+    'version': '19.0.1.2.0',
     'category': 'Sales/Sales',
     'summary': 'Pre-authorization Kount 360 Payments Fraud screening for sales order payments',
     'description': """

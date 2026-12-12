@@ -33,14 +33,17 @@ def sign(timestamp, body, key=KEY):
 @tagged('post_install', '-at_install', 'sale_kount')
 class TestWebhook(KountHttpCase):
 
-    def post(self, payload, timestamp=None, signature=None, raw=None, sign_it=True):
+    def post(self, payload, timestamp=None, signature=None, raw=None, sign_it=True, key=KEY,
+             host=None):
         body = raw if raw is not None else json.dumps(payload).encode()
         timestamp = timestamp or now_iso()
         headers = {'Content-Type': 'application/json'}
+        if host:
+            headers['Host'] = host
         if timestamp:
             headers['X-Event-Timestamp'] = timestamp
         if sign_it:
-            headers['X-Event-Signature'] = signature or sign(timestamp, body)
+            headers['X-Event-Signature'] = signature or sign(timestamp, body, key)
         return self.url_open('/kount/webhook', data=body, headers=headers)
 
     def decision_payload(self, event_id='evt-1', decision='APPROVE', order_id='KORD777'):
@@ -68,6 +71,25 @@ class TestWebhook(KountHttpCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['outcome'], 'test_ping')
         self.assertFalse(self.env['kount.webhook.event'].search([]))
+
+    def test_tunnel_hostname_selects_the_website_and_its_key(self):
+        other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        other_pem = other_key.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+        self.set_kount(KOUNT_WEBHOOK_PUBLIC_KEY=PEM)
+        second = self.env['website'].create({'name': 'Tunnel Shop'})
+        self.set_kount(website=second, KOUNT_WEBHOOK_PUBLIC_KEY=other_pem,
+                       KOUNT_WEBHOOK_BASE_URL='https://hook-b.trycloudflare.com/')
+        self.assertEqual(second.kount_webhook_base_url, 'https://hook-b.trycloudflare.com/')
+        self.assertEqual(second.kount_webhook_url(), 'https://hook-b.trycloudflare.com/kount/webhook')
+        payload = self.decision_payload(event_id='evt-tunnel', order_id='KORD-T')
+        # Signed with the second website's key but sent to the default host: refused.
+        self.assertEqual(self.post(payload, key=other_key).status_code, 401)
+        # Same event through the tunnel hostname: verified with the second website's key.
+        response = self.post(payload, key=other_key, host='hook-b.trycloudflare.com')
+        self.assertEqual(response.status_code, 200, response.text)
+        event = self.env['kount.webhook.event'].search([('event_key', '=', 'evt-tunnel')])
+        self.assertEqual(event.website_id, second)
 
     def test_unconfigured_key_rejects_events(self):
         response = self.post(self.decision_payload())

@@ -92,6 +92,23 @@ class TestConfig(TransactionCase):
         cfg = build_config({}, environ={'KOUNT_WEBHOOK_PUBLIC_KEY': pem})
         self.assertEqual(len(cfg.webhook_key_fingerprint), 64)
 
+    def test_public_webhook_origin(self):
+        cfg = build_config({'KOUNT_WEBHOOK_BASE_URL': 'https://Abc-1.trycloudflare.com/'}, environ={})
+        self.assertEqual(cfg.webhook_base_url, 'https://abc-1.trycloudflare.com')
+        for bad in ('http://abc.trycloudflare.com', 'https://x.example.com/kount/webhook',
+                    'https://x.example.com?a=1', 'not a url'):
+            with self.assertRaises(KountConfigError, msg=bad):
+                build_config({'KOUNT_WEBHOOK_BASE_URL': bad}, environ={})
+        website = self.env['website'].create({'name': 'Hook Shop'})
+        self.assertTrue(website.kount_webhook_url().endswith('/kount/webhook'))
+        settings = self.settings(website, kount_webhook_base_url='https://hook.example.com')
+        settings.execute()
+        self.assertEqual(website.kount_webhook_url(), 'https://hook.example.com/kount/webhook')
+        self.assertEqual(self.settings(website).kount_webhook_url,
+                         'https://hook.example.com/kount/webhook')
+        with self.assertRaises(ValidationError):
+            self.settings(website, kount_webhook_base_url='http://hook.example.com').execute()
+
     def test_portal_key_format(self):
         der = normalize_public_key(PORTAL_KEY)
         self.assertEqual(der, normalize_public_key('  ' + PORTAL_KEY + '\n'))

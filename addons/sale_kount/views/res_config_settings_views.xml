@@ -85,6 +85,12 @@
                              help="Register this URL in the Kount portal, then paste the public key exactly as the portal shows it: one base64 line beginning MII… (PEM is also accepted).">
                         <div class="content-group">
                             <div class="row mt8">
+                                <label for="kount_webhook_base_url" class="col-lg-4 o_light_label"/>
+                                <field name="kount_webhook_base_url" readonly="'KOUNT_WEBHOOK_BASE_URL' in (kount_env_locked or '')"
+                                       placeholder="https://… (empty: the website URL)"/>
+                                <div class="text-muted">Public HTTPS address Kount can reach, such as a Cloudflare tunnel (scripts/kount_tunnel.sh). Save to update the URL below.</div>
+                            </div>
+                            <div class="row">
                                 <label for="kount_webhook_url" class="col-lg-4 o_light_label"/>
                                 <field name="kount_webhook_url" readonly="1" widget="CopyClipboardChar"/>
                             </div>
