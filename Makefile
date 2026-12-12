@@ -6,6 +6,7 @@ source: env
 	sh scripts/source.sh
 tools:
 	npm ci
+	sh scripts/kount-sdk.sh
 	npx playwright install chromium --only-shell
 setup: source tools
 	$(MAKE) init
@@ -36,3 +37,7 @@ reset: env
 rebuild: reset
 	$(MAKE) setup
 	$(MAKE) start
+
+.PHONY: test-kount
+test-kount:
+	sh tests/run-kount.sh

@@ -1,0 +1,124 @@
+<odoo>
+    <record id="attempt_read" model="ir.model.access">
+        <field name="name">Kount attempt audit</field>
+        <field name="model_id" ref="model_kount_attempt"/>
+        <field name="group_id" ref="base.group_system"/>
+        <field name="perm_read" eval="True"/>
+    </record>
+    <record id="report_read" model="ir.model.access">
+        <field name="name">Kount reporting diagnostics</field>
+        <field name="model_id" ref="model_kount_report"/>
+        <field name="group_id" ref="base.group_system"/>
+        <field name="perm_read" eval="True"/>
+    </record>
+    <record id="provider_form" model="ir.ui.view">
+        <field name="name">payment.provider.kount</field>
+        <field name="model">payment.provider</field>
+        <field name="inherit_id" ref="payment.payment_provider_form"/>
+        <field name="arch" type="xml">
+            <notebook position="inside">
+                <page string="Kount 360" groups="base.group_system" invisible="code != 'demo'">
+                    <p>Settings apply to this database. Environment values take priority. Leave the masked key blank to keep the current key.</p>
+                    <group>
+                        <field name="kount_enabled"/>
+                        <field name="kount_environment"/>
+                        <field name="kount_client_id"/>
+                        <field name="kount_channel"/>
+                        <field name="kount_api_key" password="True" string="Replace API key"/>
+                        <field name="kount_max_retries"/>
+                        <field name="kount_fallback_decision"/>
+                        <field name="kount_webhook_public_key"/>
+                        <field name="kount_status" readonly="1"/>
+                        <field name="kount_url" readonly="1" string="Webhook URL (requires public HTTPS)"/>
+                    </group>
+                </page>
+            </notebook>
+        </field>
+    </record>
+    <record id="transaction_form" model="ir.ui.view">
+        <field name="name">payment.transaction.kount</field>
+        <field name="model">payment.transaction</field>
+        <field name="inherit_id" ref="payment.payment_transaction_form"/>
+        <field name="arch" type="xml">
+            <sheet position="inside">
+                <group string="Kount 360" invisible="not kount_merchant" groups="base.group_system">
+                    <group>
+                        <field name="kount_source"/><field name="kount_decision"/>
+                        <field name="kount_reason"/><field name="kount_attempts"/>
+                        <field name="kount_duplicate_risk"/><field name="kount_hold"/>
+                        <field name="kount_reviewer"/><field name="kount_recovery"/>
+                        <button name="action_kount_recover" type="object" invisible="not kount_recovery"
+                                string="Retry review settlement" confirm="Check provider state before retrying settlement."/>
+                    </group>
+                    <group>
+                        <field name="kount_environment"/><field name="kount_client"/>
+                        <field name="kount_merchant"/><field name="kount_order"/>
+                        <field name="kount_transaction"/><field name="kount_event"/>
+                        <field name="kount_conflict"/><field name="kount_collection"/>
+                        <field name="kount_device_attached"/>
+                    </group>
+                    <field name="kount_reports" colspan="2" nolabel="1" readonly="1">
+                        <list create="0" delete="0">
+                            <field name="effect_id"/><field name="status"/><field name="state"/>
+                            <field name="attempts"/><field name="reason"/><field name="due"/>
+                            <field name="duplicate_risk"/>
+                            <button type="object" name="action_retry" string="Requeue"
+                                    invisible="state == 'confirmed' or due" confirm="Requeue after reconciling the remote state?"/>
+                        </list>
+                    </field>
+                </group>
+            </sheet>
+        </field>
+    </record>
+    <template id="review_notice" inherit_id="website_sale.payment_confirmation_status">
+        <xpath expr="//t[@t-set='tx_sudo']" position="after">
+            <div t-if="tx_sudo and tx_sudo.kount_hold" class="alert alert-warning">
+                This order is on hold. Please contact the store before submitting another payment.
+            </div>
+        </xpath>
+    </template>
+    <record id="reports_list" model="ir.ui.view">
+        <field name="name">kount.report.list</field>
+        <field name="model">kount.report</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0" decoration-danger="not due and state != 'confirmed'">
+                <field name="root_id"/><field name="effect_id"/><field name="create_date"/>
+                <field name="status"/><field name="state"/><field name="attempts"/>
+                <field name="due"/><field name="reason"/><field name="duplicate_risk"/>
+                <button type="object" name="action_retry" string="Requeue"
+                        invisible="state == 'confirmed' or due" confirm="Requeue after reconciling the remote state?"/>
+            </list>
+        </field>
+    </record>
+    <record id="report_queue" model="ir.actions.act_window">
+        <field name="name">Kount outstanding reports</field>
+        <field name="res_model">kount.report</field>
+        <field name="view_mode">list</field>
+        <field name="domain">[('state', '!=', 'confirmed')]</field>
+    </record>
+    <menuitem id="menu_reports" parent="website_sale.menu_ecommerce_settings"
+              action="report_queue" sequence="41" groups="base.group_system"/>
+    <record id="cases_list" model="ir.ui.view">
+        <field name="name">payment.transaction.kount.list</field>
+        <field name="model">payment.transaction</field>
+        <field name="priority">95</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0" decoration-danger="kount_recovery or kount_conflict"
+                  decoration-warning="kount_source == 'fallback'">
+                <field name="reference"/><field name="create_date"/><field name="state"/>
+                <field name="kount_source"/><field name="kount_decision"/>
+                <field name="kount_reason"/><field name="kount_hold"/><field name="kount_reviewer"/>
+                <field name="kount_recovery"/><field name="kount_conflict" optional="hide"/>
+            </list>
+        </field>
+    </record>
+    <record id="cases_action" model="ir.actions.act_window">
+        <field name="name">Kount screening</field>
+        <field name="res_model">payment.transaction</field>
+        <field name="view_mode">list,form</field>
+        <field name="view_id" ref="cases_list"/>
+        <field name="domain">[('kount_merchant', '!=', False)]</field>
+    </record>
+    <menuitem id="menu_cases" parent="website_sale.menu_ecommerce_settings"
+              action="cases_action" sequence="42" groups="base.group_system"/>
+</odoo>

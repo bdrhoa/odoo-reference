@@ -120,3 +120,7 @@ All branches share the ignored source copy, host dependencies and test artifacts
 Age is measured in full days since creation. Zero includes every stopped run. Both commands skip active runs. Confirmed removal permanently deletes the listed stopped containers, network and both volumes, including orders and attachments. Branches, environment files, test artifacts and shared images remain. Cleaned runs show as `no Docker data`. Use a new ID for another fresh run.
 
 Cleanup only manages registered POCs from this clone and checks Docker labels and resource names. It never runs Docker-wide prune.
+
+## Kount 360
+
+Setup installs the [payment_kount add-on](addons/payment_kount/) with screening disabled and Sandbox selected. Read the [configuration, verification and recovery guide](KOUNT.md) before enabling it. Run `make test-kount` after `make tools` for an isolated test database, synthetic Commerce responses and intercepted browser collection. Never run the ordinary checkout tests against a credentialed store.

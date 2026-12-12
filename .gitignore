@@ -8,3 +8,4 @@ playwright-report/
 *.log
 __pycache__/
 .DS_Store
+addons/payment_kount/static/sdk/

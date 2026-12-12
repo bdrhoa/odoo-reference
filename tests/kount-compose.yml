@@ -1,0 +1,8 @@
+# Local test override only. Never add to the application deployment.
+services:
+  web:
+    command: ["python3", "/tests/kount_server.py"]
+    environment:
+      KOUNT_TEST_RUN: isolated
+    volumes:
+      - ./tests:/tests:ro

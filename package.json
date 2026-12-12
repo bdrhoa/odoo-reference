@@ -1,1 +1,1 @@
-{"name":"reference-store","private":true,"devDependencies":{"@playwright/test":"1.66.0"}}
+{"name":"reference-store","private":true,"devDependencies":{"@playwright/test":"1.66.0"},"dependencies":{"@kount/kount-web-client-sdk":"2.2.4"}}
