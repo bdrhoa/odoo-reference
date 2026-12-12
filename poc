@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Local Odoo experiments. Run ./poc --help from the baseline checkout."""
+import argparse
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent
+WORKTREES = Path.home() / '.codex/worktrees'
+LABEL = 'com.docker.compose.'
+
+
+def output(*args):
+    return subprocess.check_output(args, cwd=ROOT, text=True).strip()
+
+
+def check(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def run_id(value):
+    if not re.fullmatch('[a-z0-9][a-z0-9-]{0,39}', value):
+        raise argparse.ArgumentTypeError('Use 1-40 lowercase letters, digits or hyphens, starting with a letter or digit')
+    return value
+
+
+def worktree(name):
+    return WORKTREES / ('odoo-poc-' + name) / 'Odoo'
+
+
+def load_runs(registry):
+    runs = {}
+    for path in registry.glob('*.json'):
+        name = run_id(path.stem)
+        data = json.loads(path.read_text())
+        check(re.fullmatch('odoo19-poc-' + name + '-[0-9a-f]{12}', data['project']),
+              f'Invalid project in {path}')
+        runs[name] = data
+    return runs
+
+
+def free_port(port, runs):
+    reserved = {r['port'] for r in runs.values()} | {8069}
+    for candidate in [port] if port is not None else range(8070, 9000):
+        if candidate in reserved or not 1024 <= candidate <= 65535:
+            continue
+        with socket.socket() as sock:
+            try:
+                sock.bind(('127.0.0.1', candidate))
+                return candidate
+            except OSError:
+                pass
+    raise ValueError('Port unavailable or reserved. Choose another --port.')
+
+
+def run_env():
+    # Never inherit a different project's Compose settings or credentials.
+    return {k: v for k, v in os.environ.items() if not k.startswith('COMPOSE_')
+           and k not in ('PORT', 'DB_PASSWORD', 'ADMIN_PASSWORD', 'SHOPPER_PASSWORD', 'MAKEFLAGS')}
+
+
+def create(args, runs, registry):
+    name = args.run
+    if not name:
+        prefix = dt.date.today().strftime('%m%d')
+        branches = output('git', 'branch', '-a', '--format=%(refname:short)').splitlines()
+        for i in range(1, 10000):
+            name = f'{prefix}{i:02d}'
+            if (name not in runs and not worktree(name).exists()
+                    and not any(b.endswith('poc/kount-run-' + name) for b in branches)):
+                break
+        else:
+            raise ValueError('Supply an explicit run ID')
+    tree = worktree(name)
+    branch = 'poc/kount-run-' + name
+    check(name not in runs and not tree.exists(), 'Run already exists. Use a fresh ID.')
+    port = free_port(args.port, runs)
+    project = 'odoo19-poc-' + name + '-' + secrets.token_hex(6)
+    sha = output('git', 'rev-parse', '--verify', 'refs/heads/main^{commit}')
+    output('docker', 'info', '--format', '{{.ServerVersion}}')
+    subprocess.run(['git', 'worktree', 'add', '-b', branch, str(tree), sha], cwd=ROOT, check=True)
+    record = dict(project=project, port=port, created=dt.datetime.now(dt.timezone.utc).isoformat(),
+                  baseline=sha)
+    with (registry / (name + '.json')).open('x') as f:
+        json.dump(record, f)
+    env = run_env()
+    subprocess.run(['sh', 'scripts/env.sh'], cwd=tree, env=env, check=True)
+    with (tree / '.env').open('a') as f:
+        f.write(f'COMPOSE_PROJECT_NAME={project}\nPORT={port}\n')
+    print(f'{branch} from {sha}\n{tree}\n{project} on port {port}', flush=True)
+    check(compose_project(tree, env) == project, 'Unexpected Compose project, refusing setup')
+    for target in ('tools', 'init', 'seed', 'start'):
+        subprocess.run(['make', target], cwd=tree, env=env, check=True)
+    print(f'Run {name} ready at http://localhost:{port}/shop\ncd "{tree}" && make test')
+
+
+def compose_project(tree, env):
+    config = subprocess.check_output(['docker', 'compose', 'config', '--format', 'json'],
+                                     cwd=tree, env=env)
+    return json.loads(config)['name']
+
+
+def resources(name, project):
+    """Only accept resources owned by this registered Compose project."""
+    found = []
+    for kind, expected in [('container', None), ('network', ['default']),
+                           ('volume', ['database', 'filestore'])]:
+        command = ['docker', kind, 'ls', '-q', '--filter', 'label=' + LABEL + 'project=' + project]
+        if kind == 'container':
+            command.append('-a')
+        ids = output(*command).splitlines()
+        if not ids:
+            continue
+        for item in json.loads(output('docker', kind, 'inspect', *ids)):
+            labels = item.get('Config', item).get('Labels') or {}
+            check(labels.get(LABEL + 'project') == project, 'Project label mismatch')
+            if kind == 'container':
+                check(labels.get(LABEL + 'project.working_dir') == str(worktree(name)),
+                      'Unexpected checkout for ' + project)
+                check(labels.get(LABEL + 'service') in ('db', 'web'), 'Unexpected service')
+                active = item['State']['Status'] not in ('created', 'exited', 'dead')
+            else:
+                key = labels.get(LABEL + kind)
+                check(key in expected and item['Name'] == project + '_' + key,
+                      'Unexpected resource ' + item['Name'])
+                active = False
+            found.append((kind, item['Name'].lstrip('/'), item.get('Id', item['Name']), active))
+    return found
+
+
+def manage(args, runs):
+    name = getattr(args, 'run', None)
+    if name:
+        check(name in runs, 'Unknown run. Use ./poc list')
+    if not runs:
+        print('No registered Odoo runs.')
+    matched = False
+    for key, data in sorted(runs.items()):
+        if name and key != name:
+            continue
+        created = dt.datetime.fromisoformat(data['created'])
+        age = (dt.datetime.now(dt.timezone.utc) - created).days
+        if args.command == 'prune' and age < args.days:
+            continue
+        items = resources(key, data['project'])
+        active = [ident for _, _, ident, running in items if running]
+        status = 'active' if active else 'stopped' if items else 'no Docker data'
+        print(f"{key}  {age}d  {status}  port {data['port']}  {data['project']}")
+        if args.command == 'start':
+            check(sum(kind == 'volume' for kind, *_ in items) == 2,
+                  'Missing volumes. Reinitialize in the worktree or create a new run.')
+            tree = worktree(key)
+            env = run_env()
+            check(compose_project(tree, env) == data['project'], 'Unexpected Compose project')
+            subprocess.run(['make', 'start'], cwd=tree, env=env, check=True)
+            print(f"Store ready at http://localhost:{data['port']}/shop")
+            continue
+        if args.command == 'list' or not items:
+            continue
+        if args.command == 'stop':
+            if active:
+                subprocess.run(['docker', 'stop', *active], check=True)
+            continue
+        if active:
+            print(f'  Skipping active run. Stop first with ./poc stop {key}')
+            continue
+        matched = True
+        for kind, label, ident, _ in items:
+            print('  ' + kind + ' ' + label)
+        if args.confirm:
+            # No force, wildcard, global prune, or execution of branch-controlled Compose files.
+            for kind, _, ident, _ in items:
+                subprocess.run(['docker', kind, 'rm', ident], check=True)
+            check(not resources(key, data['project']), 'Some resources remain')
+            print('  Removed Docker data. Branch and worktree preserved.')
+        else:
+            print('  Preview only. Add --confirm to delete.')
+
+    if args.command == 'prune' and not matched:
+        print('No matching stopped runs.')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    new = commands.add_parser('new', help='Branch from local main and start a freshly seeded store')
+    new.add_argument('run', nargs='?', type=run_id, help='Default MMDD plus sequence')
+    new.add_argument('--port', type=int, help='Default first free port starting at 8070')
+    commands.add_parser('list', help='Show local runs and Docker status')
+    start = commands.add_parser('start', help='Restart an existing store with its data')
+    start.add_argument('run', type=run_id)
+    stop = commands.add_parser('stop', help='Stop a run without removing data')
+    stop.add_argument('run', type=run_id)
+    clean = commands.add_parser('clean', help='Preview removal of one stopped run')
+    clean.add_argument('run', type=run_id)
+    prune = commands.add_parser('prune', help='Preview stopped runs by age since creation')
+    prune.add_argument('--days', required=True, type=int)
+    for cmd in (clean, prune):
+        cmd.add_argument('--confirm', action='store_true', help='Delete listed Docker resources')
+    args = parser.parse_args()
+    check(getattr(args, 'days', 0) >= 0, 'Days must be nonnegative')
+    registry = (ROOT / output('git', 'rev-parse', '--git-common-dir')).resolve() / 'odoo-runs'
+    registry.mkdir(exist_ok=True)
+    runs = load_runs(registry)
+    if args.command == 'new':
+        create(args, runs, registry)
+    else:
+        manage(args, runs)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (ValueError, OSError, subprocess.CalledProcessError, argparse.ArgumentTypeError) as error:
+        sys.exit(str(error))

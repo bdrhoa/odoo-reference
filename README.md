@@ -75,3 +75,48 @@ Under `upstream/odoo/addons/` see `website_sale/controllers/`, `website_sale/vie
 - SMTP points to closed loopback port 1 in the web container. Mail delivery errors are expected. Use the portal and Sales for confirmation. Keep the mail queue isolated because it can contain messages from earlier tests. No production mail, real payment processing or live shipping rates are configured. This local development stack uses a privileged database role and is unsuitable for public exposure.
 
 References include [Odoo 19 requirements](https://www.odoo.com/documentation/19.0/administration/on_premise/source.html), [official container configuration](https://github.com/docker-library/docs/blob/master/odoo/README.md) and [Demo payments](https://www.odoo.com/documentation/19.0/applications/finance/payment_providers/demo.html).
+
+## Isolated POC runs on the Mac
+
+Use Python 3.9+ and the same prerequisites as the baseline. From the main checkout run:
+
+```sh
+./poc new
+./poc list
+```
+
+The default ID is today's month and day plus the next available sequence, for example `121101`. To pick both ID and port yourself, run `./poc new 121101 --port 8171` instead. Use a new ID each time. The default port search starts at 8070 and reserves ports for previous runs.
+
+Each run branches from the **current local main commit** as `poc/kount-run-<ID>`. No fetch, push or branch switch occurs in the original checkout. The script prints the commit, checkout, Docker project and store URL. It creates a fresh database and filestore from the baseline's seed instructions. Orders and other edits in your main store are excluded. The generated worktree's private `.env` holds its project name, port and new passwords. Keep this file in place. Avoid overriding its Compose settings or port in your shell.
+
+Open the printed worktree to develop. For example, for run 121101:
+
+```sh
+cd ~/.codex/worktrees/odoo-poc-121101/Odoo
+make test
+```
+
+Use the original checkout's `upstream/odoo` for source inspection. New runs skip that large copy. If setup is interrupted, inspect the printed worktree and its `.env` first. With the correct run-specific project name and port present, retry there with `make tools && make init && make seed && make start`.
+
+### Stop or remove run data
+
+Use the following from the main checkout. Substitute an actual ID from `./poc list`.
+
+```sh
+./poc stop 121101          # Keep database and filestore
+./poc start 121101         # Resume
+./poc stop 121101
+./poc clean 121101         # Preview one stopped run
+./poc clean 121101 --confirm
+```
+
+For a batch, preview stopped runs at least 14 days old and then repeat with explicit confirmation:
+
+```sh
+./poc prune --days 14
+./poc prune --days 14 --confirm
+```
+
+Age is measured in full days since creation, independent of last use. Zero includes every stopped run. Both commands skip active runs. Confirmed cleanup permanently removes the listed stopped containers, network and both volumes, including orders and attachments. It keeps code, worktrees, branches, local credentials, test artifacts and shared images. A cleaned run shows as `no Docker data`. Create a new ID for a fresh run.
+
+Only runs registered in this clone's Git common directory under `odoo-runs/` are managed. Keep this directory to retain the mapping. Cleanup checks Compose labels and expected resource names, and refuses unexpected services or volumes. It never runs Docker-wide prune. A manually created project or another clone's runs are outside its scope.
