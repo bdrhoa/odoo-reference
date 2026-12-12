@@ -42,10 +42,13 @@ for (const [scenario, outcome] of Object.entries({
       await page.waitForURL(url=>!url.pathname.includes('/web/login'));
     }
     await page.goto('/');
+    // On a fresh filestore Odoo compiles the lazy frontend bundle on first use.
+    await expect(body).toHaveAttribute('is-ready', 'true', {timeout: 30000});
     await expect(body).toContainText('Executive Desk');
     await page.getByText('Desk Pad',{exact:true}).first().click();
     await page.waitForLoadState('networkidle');
     await expect(page.locator('h1').first()).toContainText('Desk Pad');
+    await expect(body).toHaveAttribute('is-ready', 'true', {timeout: 30000});
     await page.locator('#add_to_cart').click();
     await expect(page.getByText('View cart',{exact:true}).first()).toBeVisible();
     await page.goto('/shop/cart');
