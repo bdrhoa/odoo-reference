@@ -1,132 +1,146 @@
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
 
-from ..controllers.webhooks.kount import webhook_url
 from ..services.client import TokenCache
-from ..services.config import (PARAM_PREFIX, SETTINGS, KountConfigError, build_config, raw_values,
-                               stored_values)
+from ..services.config import (SETTINGS, KountConfigError, build_config, env_locked, parse_value,
+                               raw_values, stored_values, website_field)
+
+EDITABLE = [s for s in SETTINGS if not s.secret]
 
 
-def field_name(setting_name):
-    return 'kount_' + setting_name[len('KOUNT_'):].lower()
+def _website_value_compute(fname, setting_name):
+    """Compute for one settings field: the website's value, or the environment/default value."""
+    @api.depends('website_id')
+    def compute(self):
+        locked = env_locked()
+        for settings in self:
+            website = settings.website_id
+            if setting_name in locked or not website:
+                raw, _source = raw_values(stored_values(website))[setting_name]
+                try:
+                    value = parse_value(setting_name, raw)
+                except ValueError:
+                    value = 0 if settings._fields[fname].type == 'integer' else False
+                settings[fname] = value if value != '' else False
+            else:
+                settings[fname] = website.sudo()[fname]
+    compute.__name__ = '_compute_' + fname
+    return compute
 
 
 class ResConfigSettings(models.TransientModel):
-    """Kount settings in the existing Sales settings screen.
+    """Kount settings for the website chosen in Website > Configuration > Settings.
 
-    Uses the same definitions, defaults, validation and precedence as the environment variables
-    (services/config.py). Values set by environment variable are shown read-only and cannot be
-    overridden here. The API key is write-only.
+    Same definitions, defaults, validation and precedence as the environment variables
+    (services/config.py). Values fixed by an environment variable are shown read-only with their
+    effective value. The API key is write-only. Everything is written to the website in one
+    validated write when the settings are saved.
     """
     _inherit = 'res.config.settings'
 
-    kount_enabled = fields.Boolean('Enable Kount screening')
+    kount_enabled = fields.Boolean('Screen payments with Kount', compute='_compute_kount_enabled',
+                                   store=True, readonly=False)
     kount_environment = fields.Selection([('SANDBOX', 'Sandbox'), ('PRODUCTION', 'Production')],
-                                         string='Kount environment')
-    kount_client_id = fields.Char('Kount client ID')
-    kount_api_key = fields.Char('Kount API key (write-only)')
-    kount_api_key_clear = fields.Boolean('Remove stored API key')
-    kount_api_key_set = fields.Boolean('API key configured', readonly=True)
-    kount_channel = fields.Char('Kount channel')
-    kount_max_retries = fields.Integer('Maximum retries')
+                                         string='Environment', compute='_compute_kount_environment',
+                                         store=True, readonly=False)
+    kount_client_id = fields.Char('Client ID', compute='_compute_kount_client_id', store=True,
+                                  readonly=False)
+    kount_api_key = fields.Char('API key')  # write-only input, never filled from the website
+    kount_api_key_clear = fields.Boolean('Remove the saved API key')
+    kount_api_key_set = fields.Boolean(compute='_compute_kount_status')
+    kount_max_retries = fields.Integer('Maximum retries', compute='_compute_kount_max_retries',
+                                       store=True, readonly=False)
     kount_fallback_decision = fields.Selection([('APPROVE', 'Approve'), ('DECLINE', 'Decline')],
-                                               string='Fallback decision')
-    kount_webhook_public_key = fields.Text('Webhook public key')
-    kount_timeout_seconds = fields.Integer('Attempt timeout (s)')
-    kount_deadline_seconds = fields.Integer('Operation deadline (s)')
-    kount_webhook_max_age_seconds = fields.Integer('Webhook max age (s)')
-    kount_webhook_max_future_skew_seconds = fields.Integer('Webhook future skew (s)')
-    kount_ddc_wait_ms = fields.Integer('Device collection wait (ms)')
-    kount_test_double_url = fields.Char('Test double URL')
-    kount_env_locked = fields.Char(readonly=True)
-    kount_webhook_url = fields.Char('Kount webhook URL', readonly=True)
-    kount_webhook_key_fingerprint = fields.Char('Webhook key fingerprint (SHA-256)', readonly=True)
-    kount_config_status = fields.Char('Kount configuration status', readonly=True)
+                                               string='Fallback decision',
+                                               compute='_compute_kount_fallback_decision', store=True,
+                                               readonly=False)
+    kount_webhook_public_key = fields.Text('Webhook public key', compute='_compute_kount_webhook_public_key',
+                                           store=True, readonly=False)
+    kount_timeout_seconds = fields.Integer('Attempt timeout (s)', compute='_compute_kount_timeout_seconds',
+                                           store=True, readonly=False)
+    kount_deadline_seconds = fields.Integer('Operation deadline (s)',
+                                            compute='_compute_kount_deadline_seconds', store=True,
+                                            readonly=False)
+    kount_webhook_max_age_seconds = fields.Integer('Webhook max age (s)',
+                                                   compute='_compute_kount_webhook_max_age_seconds', store=True,
+                                                   readonly=False)
+    kount_webhook_max_future_skew_seconds = fields.Integer('Webhook future skew (s)',
+                                                           compute='_compute_kount_webhook_max_future_skew_seconds',
+                                                           store=True, readonly=False)
+    kount_ddc_wait_ms = fields.Integer('Device collection wait (ms)',
+                                       compute='_compute_kount_ddc_wait_ms', store=True, readonly=False)
+    kount_test_double_url = fields.Char('Test double URL', compute='_compute_kount_test_double_url',
+                                        store=True, readonly=False)
+    kount_env_locked = fields.Char(compute='_compute_kount_status')
+    kount_channel = fields.Char('Channel', compute='_compute_kount_status')
+    kount_webhook_url = fields.Char('Webhook URL', compute='_compute_kount_status')
+    kount_webhook_key_fingerprint = fields.Char('Public key fingerprint (SHA-256)',
+                                                compute='_compute_kount_status')
+    kount_config_status = fields.Char('Status', compute='_compute_kount_status')
 
-    @api.model
-    def get_values(self):
-        res = super().get_values()
-        stored = stored_values(self.env)
-        raw = raw_values(stored)
-        locked = []
-        for setting in SETTINGS:
-            value, source = raw[setting.name]
-            if source == 'env':
-                locked.append(setting.name)
-            if setting.secret:
+    # One compute method per field: Odoo protects every field of a shared compute method from
+    # recomputation when any of them is written, which would save untouched fields as 0/empty.
+    for _setting in EDITABLE:
+        locals()['_compute_' + website_field(_setting.name)] = _website_value_compute(
+            website_field(_setting.name), _setting.name)
+    del _setting
+
+    @api.depends('website_id', 'website_id.name')
+    def _compute_kount_status(self):
+        locked = env_locked()
+        for settings in self:
+            website = settings.website_id
+            settings.kount_env_locked = ','.join(locked)
+            settings.kount_api_key_set = bool(website and website.sudo().kount_api_key) or \
+                'KOUNT_API_KEY' in locked
+            settings.kount_channel = website.name if website else False
+            settings.kount_webhook_url = website.kount_webhook_url() if website else False
+            try:
+                cfg = build_config(stored_values(website), channel=website.name if website else '')
+            except KountConfigError as exc:
+                settings.kount_config_status = _('Invalid: %s', exc)
+                settings.kount_webhook_key_fingerprint = False
                 continue
-            fname = field_name(setting.name)
-            field = self._fields[fname]
-            if field.type == 'boolean':
-                res[fname] = str(value).strip().lower() in ('1', 'true', 'yes', 'on')
-            elif field.type == 'integer':
-                try:
-                    res[fname] = int(value)
-                except (TypeError, ValueError):
-                    res[fname] = 0
-            else:
-                res[fname] = str(value).strip().upper() if field.type == 'selection' else value
-        res['kount_api_key'] = False
-        res['kount_api_key_set'] = bool(raw['KOUNT_API_KEY'][0])
-        res['kount_env_locked'] = ','.join(locked)
-        url = webhook_url(self.env)
-        res['kount_webhook_url'] = url
-        try:
-            cfg = build_config(stored)
-            status = _('Valid') + (f" · {cfg.environment}" if cfg.enabled else ' · ' + _('disabled'))
+            settings.kount_webhook_key_fingerprint = cfg.webhook_key_fingerprint or False
+            status = (_('Enabled · %s', cfg.environment.capitalize()) if cfg.enabled
+                      else _('Disabled'))
             if cfg.test_double_url:
                 status += ' · ' + _('TEST DOUBLE ACTIVE')
-            if not url.startswith('https://'):
-                status += ' · ' + _('webhook URL is not HTTPS; Kount requires a public HTTPS URL')
-            res['kount_webhook_key_fingerprint'] = cfg.webhook_key_fingerprint
-        except KountConfigError as exc:
-            status = _('Invalid: %s', exc)
-            res['kount_webhook_key_fingerprint'] = False
-        res['kount_config_status'] = status
-        return res
+            if cfg.enabled and not cfg.webhook_public_key_der:
+                status += ' · ' + _('no webhook public key: reviewer decisions are refused')
+            if not (settings.kount_webhook_url or '').startswith('https://'):
+                status += ' · ' + _('webhook URL is not HTTPS; Kount needs a public HTTPS URL')
+            settings.kount_config_status = status
 
-    def _kount_submitted_values(self):
-        """Settings values the form may change (not locked by an environment variable)."""
-        raw = raw_values(stored_values(self.env))
-        values = {}
+    def _kount_website_values(self):
+        """Values to write to the website: changed, not fixed by an environment variable."""
+        self.ensure_one()
+        website = self.website_id.sudo()
+        locked = env_locked()
+        vals = {}
         for setting in SETTINGS:
-            if raw[setting.name][1] == 'env':
+            if setting.name in locked:
                 continue
-            fname = field_name(setting.name)
-            value = self[fname]
+            fname = website_field(setting.name)
             if setting.secret:
                 if self.kount_api_key_clear:
-                    values[setting.name] = ''
-                elif value:
-                    values[setting.name] = value.strip()
+                    vals[fname] = False
+                elif (self.kount_api_key or '').strip():
+                    vals[fname] = self.kount_api_key.strip()
                 continue
-            if isinstance(value, bool) and self._fields[fname].type == 'boolean':
-                values[setting.name] = 'true' if value else 'false'
-            elif value is False or value is None:
-                values[setting.name] = ''
-            else:
-                values[setting.name] = str(value)
-        return values
+            value = self[fname]
+            if isinstance(value, str):
+                value = value.strip() or False
+            if (website[fname] or False) != (value or False) or \
+                    (self._fields[fname].type == 'integer' and website[fname] != value):
+                vals[fname] = value
+        return vals
 
     def set_values(self):
         super().set_values()
-        if not self.env.user.has_group('base.group_system'):
+        if not self.website_id or not self.env.user.has_group('base.group_system'):
             return
-        stored = stored_values(self.env)
-        defaults = {setting.name: setting.default for setting in SETTINGS}
-        changes = {
-            name: value for name, value in self._kount_submitted_values().items()
-            if (stored.get(name) or '') != value
-            and not (not stored.get(name) and value == defaults[name])
-        }
-        if not changes:
-            return  # unrelated settings saved; never block them on Kount configuration
-        candidate = {**stored, **changes}
-        try:
-            build_config(candidate)
-        except KountConfigError as exc:
-            raise UserError(_("Kount settings were not saved: %s", exc)) from None
-        params = self.env['ir.config_parameter'].sudo()
-        for name, value in changes.items():
-            params.set_param(PARAM_PREFIX + name.lower(), value)
-        TokenCache.clear()  # credentials or environment may have changed
+        vals = self._kount_website_values()
+        if vals:
+            # One write: enabling and entering credentials are validated together.
+            self.website_id.sudo().write(vals)
+            TokenCache.clear()

@@ -3,7 +3,7 @@
     <!-- Device data collection runs on every frontend page so it starts before checkout. -->
     <template id="frontend_layout_kount_ddc" inherit_id="web.frontend_layout" name="Kount device data collection">
         <xpath expr="//head" position="inside">
-            <t t-if="request and request.env['kount.evaluation'].sudo().kount_ddc_enabled()">
+            <t t-if="request and request.env['kount.evaluation'].sudo().kount_ddc_enabled(request.env['website'].sudo().get_current_website())">
                 <script type="module" src="/sale_kount/static/src/ddc/loader.js"/>
             </t>
         </xpath>

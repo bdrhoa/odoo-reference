@@ -1,26 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <!-- Kount is configured per website: Website > Configuration > Settings, for the website
+         chosen in the selector at the top. Values set by KOUNT_* environment variables apply to
+         every website and are shown read-only. -->
     <record id="res_config_settings_view_form_kount" model="ir.ui.view">
         <field name="name">res.config.settings.view.form.kount</field>
         <field name="model">res.config.settings</field>
-        <field name="inherit_id" ref="sale.res_config_settings_view_form"/>
+        <field name="inherit_id" ref="website.res_config_settings_view_form"/>
         <field name="arch" type="xml">
-            <xpath expr="//app[@name='sale_management']" position="inside">
-                <block title="Kount 360 Fraud Prevention" name="kount_setting_container" groups="base.group_system">
+            <xpath expr="//app[@name='website']" position="inside">
+                <block title="Kount 360 Fraud Prevention" name="kount_setting_container"
+                       invisible="not website_id" groups="base.group_system">
                     <field name="kount_env_locked" invisible="1"/>
                     <field name="kount_api_key_set" invisible="1"/>
-                    <setting id="kount_status" string="Kount status" help="Values set by environment variables are read-only here.">
+                    <setting id="kount_status" string="Kount status"
+                             help="Applies to the website selected above. Values set by environment variables apply to every website and are read-only here.">
                         <field name="kount_config_status" readonly="1"/>
                         <div class="text-muted" invisible="not kount_env_locked">
                             Set by environment: <field name="kount_env_locked" readonly="1" class="oe_inline"/>
                         </div>
                     </setting>
                     <setting id="kount_enabled" string="Screen payments with Kount"
-                             help="Screens online sale order payments before authorization.">
+                             help="Screens online payments for this website's orders before the payment provider is asked to authorize them.">
                         <field name="kount_enabled" readonly="'KOUNT_ENABLED' in (kount_env_locked or '')"/>
                     </setting>
                     <setting id="kount_credentials" string="Kount credentials"
-                             help="Sandbox is the default. The API key is write-only; prefer the KOUNT_API_KEY environment variable.">
+                             help="Sandbox is the default. The API key is never shown after saving.">
                         <div class="content-group">
                             <div class="row mt8">
                                 <label for="kount_environment" class="col-lg-4 o_light_label"/>
@@ -30,11 +35,15 @@
                                 <label for="kount_client_id" class="col-lg-4 o_light_label"/>
                                 <field name="kount_client_id" readonly="'KOUNT_CLIENT_ID' in (kount_env_locked or '')"/>
                             </div>
-                            <div class="row">
+                            <div class="row" invisible="'KOUNT_API_KEY' in (kount_env_locked or '')">
                                 <label for="kount_api_key" class="col-lg-4 o_light_label"/>
-                                <field name="kount_api_key" password="True"
-                                       placeholder="Configured (unchanged)" invisible="'KOUNT_API_KEY' in (kount_env_locked or '')"/>
-                                <span invisible="'KOUNT_API_KEY' not in (kount_env_locked or '')">Set by environment</span>
+                                <field name="kount_api_key" password="True" autocomplete="new-password"
+                                       placeholder="Paste the API key (leave empty to keep the saved one)"/>
+                                <div class="text-muted" invisible="not kount_api_key_set">An API key is saved for this website.</div>
+                            </div>
+                            <div class="row" invisible="'KOUNT_API_KEY' not in (kount_env_locked or '')">
+                                <span class="col-lg-4 o_light_label">API key</span>
+                                <span>Set by environment</span>
                             </div>
                             <div class="row" invisible="not kount_api_key_set or 'KOUNT_API_KEY' in (kount_env_locked or '')">
                                 <label for="kount_api_key_clear" class="col-lg-4 o_light_label"/>
@@ -42,12 +51,13 @@
                             </div>
                             <div class="row">
                                 <label for="kount_channel" class="col-lg-4 o_light_label"/>
-                                <field name="kount_channel" readonly="'KOUNT_CHANNEL' in (kount_env_locked or '')"/>
+                                <field name="kount_channel" readonly="1"/>
+                                <div class="text-muted">The website name is sent as the Kount channel.</div>
                             </div>
                         </div>
                     </setting>
                     <setting id="kount_resilience" string="Retries and fallback"
-                             help="Fallback applies only after a definitive Kount failure, never when the outcome is unknown.">
+                             help="The fallback applies only after a definitive Kount failure, never when the outcome is unknown.">
                         <div class="content-group">
                             <div class="row mt8">
                                 <label for="kount_max_retries" class="col-lg-4 o_light_label"/>
@@ -72,7 +82,7 @@
                         </div>
                     </setting>
                     <setting id="kount_webhook" string="Kount webhook"
-                             help="Register this URL in the Kount portal and paste the portal's public key here.">
+                             help="Register this URL in the Kount portal, then paste the public key exactly as the portal shows it: one base64 line beginning MII… (PEM is also accepted).">
                         <div class="content-group">
                             <div class="row mt8">
                                 <label for="kount_webhook_url" class="col-lg-4 o_light_label"/>
@@ -81,7 +91,7 @@
                             <div class="row">
                                 <label for="kount_webhook_public_key" class="col-lg-4 o_light_label"/>
                                 <field name="kount_webhook_public_key" readonly="'KOUNT_WEBHOOK_PUBLIC_KEY' in (kount_env_locked or '')"
-                                       placeholder="-----BEGIN PUBLIC KEY-----"/>
+                                       placeholder="MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEA…"/>
                             </div>
                             <div class="row">
                                 <label for="kount_webhook_key_fingerprint" class="col-lg-4 o_light_label"/>

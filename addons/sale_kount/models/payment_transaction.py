@@ -1,18 +1,18 @@
 import logging
 
-from odoo import _, api, fields, models
+from odoo import _, fields, models
 from odoo.http import request
 
-from ..services.config import KountConfigError, get_config, raw_values, stored_values, parse_value
+from ..services.config import raw_values, stored_values, parse_value
 
 _logger = logging.getLogger(__name__)
 
 SCREENED_OPERATIONS = ('online_redirect', 'online_direct', 'online_token')
 
 
-def _kount_enabled(env):
+def _kount_enabled(website):
     """Whether screening is switched on, even when the rest of the configuration is invalid."""
-    value, _source = raw_values(stored_values(env))['KOUNT_ENABLED']
+    value, _source = raw_values(stored_values(website))['KOUNT_ENABLED']
     try:
         return parse_value('KOUNT_ENABLED', value)
     except ValueError:
@@ -36,8 +36,14 @@ class PaymentTransaction(models.Model):
             and not self.source_transaction_id
             and self.amount > 0
             and len(self.sale_order_ids) == 1
-            and _kount_enabled(self.env)
+            and _kount_enabled(self._kount_website())
         )
+
+    def _kount_website(self):
+        """The website whose Kount configuration screens this payment."""
+        self.ensure_one()
+        order = self.sale_order_ids[:1]
+        return order.website_id or self.env['website'].get_current_website()
 
     def _kount_request_context(self):
         if not request:
@@ -60,7 +66,7 @@ class PaymentTransaction(models.Model):
         if self.state != 'draft' or not self._kount_screenable():
             return True
         result = self.env['kount.evaluation'].sudo()._screen_transaction(
-            self, self.sale_order_ids, **self._kount_request_context())
+            self, self.sale_order_ids, self._kount_website(), **self._kount_request_context())
         self.sudo().write({'kount_attempt_id': result.get('attempt_id') or False,
                            'kount_screen_action': result.action})
         if result.action == 'allow':
@@ -178,9 +184,4 @@ class PaymentTransaction(models.Model):
             if evaluations:
                 evaluations._request_review_capture()
 
-    @api.model
-    def _kount_config_or_none(self):
-        try:
-            return get_config(self.env)
-        except KountConfigError:
-            return None
+

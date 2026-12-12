@@ -121,3 +121,5 @@ class TestWebhook(KountHttpCase):
         self.assertEqual(response.json()['outcome'], 'applied')
         self.env.invalidate_all()
         self.assertEqual(ev.reviewer_decision, 'APPROVE')
+        event = self.env['kount.webhook.event'].search([('event_key', '=', 'evt-apply')])
+        self.assertEqual(event.website_id, self.website)

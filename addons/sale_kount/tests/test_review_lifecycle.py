@@ -149,6 +149,15 @@ class TestReviewLifecycle(KountCase):
         self.assertFalse(ev.reviewer_decision)
         self.assertTrue(ev.escalated)
 
+    def test_event_verified_for_another_website_is_ignored(self):
+        order, tx, ev = self.review_order()
+        other = self.env['website'].create({'name': 'Other Shop'})
+        event = self.event('DECLINE')
+        event.website_id = other
+        self.assertEqual(event._process(), 'ignored')
+        self.assertFalse(ev.reviewer_decision)
+        self.assertTrue(ev.escalated)
+
     def test_late_hold_after_delivery_escalates(self):
         order, tx, ev = self.review_order()
         self.pay(tx)

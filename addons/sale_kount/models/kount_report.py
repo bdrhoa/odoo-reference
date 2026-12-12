@@ -8,7 +8,7 @@ from odoo.exceptions import UserError
 
 from ..services import client as kclient
 from ..services import mapping
-from ..services.config import KountConfigError, get_config
+from ..services.config import KountConfigError
 from .kount_evaluation import commit, rollback
 
 _logger = logging.getLogger(__name__)
@@ -96,11 +96,7 @@ class KountReport(models.Model):
             stale.write({'state': 'unknown', 'last_error': 'interrupted while sending'})
             stale._escalate_report()
         commit(self.env.cr)
-        try:
-            cfg = get_config(self.env)
-        except KountConfigError as exc:
-            _logger.error('Kount reporting paused: invalid configuration (%s)', exc)
-            return
+        configs = {}
         blocked_attempts = set()
         for report in Report.search([('state', 'in', OPEN_STATES)], order='id', limit=limit):
             if report.state != 'pending' or (report.next_attempt_at or now) > now:
@@ -109,7 +105,7 @@ class KountReport(models.Model):
             if report.attempt_id in blocked_attempts:
                 continue
             try:
-                outcome = report._send_one(cfg)
+                outcome = report._send_one(configs)
             except Exception:
                 rollback(self.env.cr)
                 _logger.exception('Kount report %s failed unexpectedly', report.id)
@@ -118,7 +114,7 @@ class KountReport(models.Model):
                 blocked_attempts.add(report.attempt_id)
             commit(self.env.cr)
 
-    def _send_one(self, cfg):
+    def _send_one(self, configs):
         self.ensure_one()
         evaluation = self.evaluation_id or self.env['kount.evaluation'].sudo().search(
             [('name', '=', self.attempt_id)], limit=1)
@@ -135,6 +131,17 @@ class KountReport(models.Model):
                         'last_error': 'Kount transactionId missing from the evaluation response'})
             self._escalate_report()
             return 'rejected'
+        key = evaluation.website_id.id
+        if key not in configs:
+            try:
+                configs[key] = evaluation._config()
+            except KountConfigError as exc:
+                _logger.error('Kount reporting paused for %s: invalid configuration (%s)',
+                              evaluation.website_id.name, exc)
+                configs[key] = None
+        cfg = configs[key]
+        if cfg is None:
+            return 'waiting'
         payload = self._payload(evaluation)
         self.write({'state': 'sending', 'attempts': self.attempts + 1})
         commit(self.env.cr)

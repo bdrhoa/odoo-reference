@@ -1,4 +1,5 @@
 import dataclasses
+import os
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -42,6 +43,27 @@ class TestScreening(KountCase):
         self.assertEqual(tx.state, 'done')
         self.assertEqual(order.state, 'sale')
         self.assertFalse(order._kount_fulfillment_block_reason())
+
+    def test_channel_and_configuration_follow_the_website(self):
+        second = self.env['website'].create({'name': 'Second Shop'})
+        self.set_kount(website=second, KOUNT_ENABLED='true', KOUNT_CLIENT_ID='second-client',
+                       KOUNT_API_KEY='c2Vjb25k', KOUNT_TEST_DOUBLE_URL=self.stub.url,
+                       KOUNT_FALLBACK_DECISION='DECLINE')
+        tx1 = self.make_tx(self.make_order())
+        self.screen(tx1)
+        tx2 = self.make_tx(self.make_order(website=second))
+        self.screen(tx2)
+        posts = self.stub.calls('evaluate')
+        self.assertEqual([p['json']['channel'] for p in posts], [self.website.name, 'Second Shop'])
+        tokens = [c['headers']['Authorization'] for c in self.stub.calls('token')]
+        self.assertEqual(tokens, ['Basic c3ludGhldGljLXRlc3Qta2V5', 'Basic c2Vjb25k'],
+                         'each website authenticates with its own credentials')
+        self.assertEqual(self.evaluation(tx2).website_id, second)
+        # Disabling one website leaves the other screening.
+        self.set_kount(website=second, KOUNT_ENABLED='false')
+        tx3 = self.make_tx(self.make_order(website=second))
+        self.screen(tx3)
+        self.assertFalse(tx3.kount_attempt_id)
 
     def test_decline_never_reaches_provider(self):
         self.stub.script('evaluate', Response(201, lambda r: order_body(r['json'], 'DECLINE')))
@@ -152,10 +174,10 @@ class TestScreening(KountCase):
         self.assertFalse(order._kount_fulfillment_block_reason())
 
     def test_invalid_configuration_fails_closed(self):
-        self.set_kount(KOUNT_MAX_RETRIES='9')
         order = self.make_order()
         tx = self.make_tx(order)
-        values = self.screen(tx)
+        with patch.dict(os.environ, {'KOUNT_MAX_RETRIES': '9'}):
+            values = self.screen(tx)
         self.assertEqual(values['state'], 'error')
         self.assertEqual(tx.kount_screen_action, 'unavailable')
         self.assertFalse(self.stub.requests)

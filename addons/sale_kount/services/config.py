@@ -1,9 +1,10 @@
-"""Central Kount configuration: one definition table shared by ENV and the Settings screen.
+"""Central Kount configuration: one definition table shared by ENV and the website settings.
 
-Precedence: a non-empty environment variable always wins. When the variable is unset or empty,
-the value saved in Settings (``ir.config_parameter`` key ``sale_kount.<name>``) is used, then the
-documented default. Every value is validated here; an invalid effective configuration raises
-``KountConfigError`` instead of silently changing policy.
+Kount is configured per website (Website > Configuration > Settings, with the website selector).
+Precedence: a non-empty environment variable always wins, for every website. When the variable is
+unset or empty, the value saved on the website is used, then the documented default. The Kount
+channel is the website name. Every value is validated here; an invalid effective configuration
+raises ``KountConfigError`` instead of silently changing policy.
 """
 import base64
 import binascii
@@ -14,7 +15,6 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-PARAM_PREFIX = 'sale_kount.'
 
 # Maintainer-confirmed client environment mapping (Kount Developer MCP, 2026-11-23).
 ENVIRONMENTS = {
@@ -125,8 +125,6 @@ SETTINGS = [
             help='Kount 360 client ID, used for authentication and device collection.'),
     Setting('KOUNT_API_KEY', _secret, '', secret=True, label='API key',
             help='Kount 360 portal API key for this environment. Stored server side and never displayed.'),
-    Setting('KOUNT_CHANNEL', _text(64), '', label='Channel',
-            help='Optional website/app channel identifier configured in Kount.'),
     Setting('KOUNT_MAX_RETRIES', _int_range(0, 3), '2', label='Maximum retries',
             help='Additional attempts after the first request (0-3) for requests that are safe to retry.'),
     Setting('KOUNT_FALLBACK_DECISION', _choice('APPROVE', 'DECLINE'), 'APPROVE', label='Fallback decision',
@@ -235,7 +233,7 @@ class KountConfig:
 
 
 def raw_values(stored=None, environ=None):
-    """Return {name: (raw_value, source)} applying ENV > Settings > default precedence."""
+    """Return {name: (raw_value, source)} applying ENV > website > default precedence."""
     environ = os.environ if environ is None else environ
     stored = stored or {}
     values = {}
@@ -244,17 +242,22 @@ def raw_values(stored=None, environ=None):
         if env_value is not None and str(env_value).strip() != '':
             values[setting.name] = (env_value, 'env')
         elif stored.get(setting.name) not in (None, False, ''):
-            values[setting.name] = (stored[setting.name], 'settings')
+            values[setting.name] = (stored[setting.name], 'website')
         else:
             values[setting.name] = (setting.default, 'default')
     return values
+
+
+def env_locked(environ=None):
+    """Names of settings fixed by environment variables (read-only on every website)."""
+    return [name for name, (_v, source) in raw_values({}, environ).items() if source == 'env']
 
 
 def parse_value(name, raw):
     return SETTINGS_BY_NAME[name].parse(raw)
 
 
-def build_config(stored=None, environ=None):
+def build_config(stored=None, environ=None, channel=''):
     """Validate and return the effective KountConfig, or raise KountConfigError."""
     raw = raw_values(stored, environ)
     parsed, problems = {}, []
@@ -263,20 +266,26 @@ def build_config(stored=None, environ=None):
         try:
             parsed[setting.name] = setting.parse(value)
         except (ValueError, TypeError) as exc:
-            problems.append(f'{setting.name} ({source}): {exc}')
+            problems.append(f'{setting.label} [{setting.name}, {source}]: {exc}')
     key_der = b''
     if not problems and parsed['KOUNT_WEBHOOK_PUBLIC_KEY']:
         try:
             key_der = normalize_public_key(parsed['KOUNT_WEBHOOK_PUBLIC_KEY'])
         except ValueError as exc:
-            problems.append(f'KOUNT_WEBHOOK_PUBLIC_KEY: {exc}')
+            problems.append(f'Webhook public key: {exc}')
     if not problems:
         if parsed['KOUNT_TEST_DOUBLE_URL'] and parsed['KOUNT_ENVIRONMENT'] != 'SANDBOX':
-            problems.append('KOUNT_TEST_DOUBLE_URL is only allowed with KOUNT_ENVIRONMENT=SANDBOX')
+            problems.append('The test double URL is only allowed with the Sandbox environment')
         if parsed['KOUNT_DEADLINE_SECONDS'] < parsed['KOUNT_TIMEOUT_SECONDS']:
-            problems.append('KOUNT_DEADLINE_SECONDS must be at least KOUNT_TIMEOUT_SECONDS')
-        if parsed['KOUNT_ENABLED'] and not (parsed['KOUNT_CLIENT_ID'] and parsed['KOUNT_API_KEY']):
-            problems.append('KOUNT_ENABLED requires KOUNT_CLIENT_ID and KOUNT_API_KEY')
+            problems.append('The operation deadline must be at least the attempt timeout')
+        if parsed['KOUNT_ENABLED']:
+            missing = [label for name, label in (('KOUNT_CLIENT_ID', 'client ID'),
+                                                  ('KOUNT_API_KEY', 'API key'))
+                       if not parsed[name]]
+            if missing:
+                problems.append('Screening is enabled but the Kount %s %s missing. The API key is '
+                                'never shown after saving: if a save failed, enter it again.'
+                                % (' and '.join(missing), 'is' if len(missing) == 1 else 'are'))
     if problems:
         raise KountConfigError(problems)
     return KountConfig(
@@ -284,7 +293,7 @@ def build_config(stored=None, environ=None):
         environment=parsed['KOUNT_ENVIRONMENT'],
         client_id=parsed['KOUNT_CLIENT_ID'],
         api_key=parsed['KOUNT_API_KEY'],
-        channel=parsed['KOUNT_CHANNEL'],
+        channel=(channel or '').strip()[:64],
         max_retries=parsed['KOUNT_MAX_RETRIES'],
         fallback_decision=parsed['KOUNT_FALLBACK_DECISION'],
         webhook_public_key_der=key_der,
@@ -298,11 +307,30 @@ def build_config(stored=None, environ=None):
     )
 
 
-def stored_values(env):
-    """Read Settings values from ir.config_parameter (server side, sudo)."""
-    params = env['ir.config_parameter'].sudo()
-    return {s.name: params.get_param(PARAM_PREFIX + s.name.lower(), '') for s in SETTINGS}
+def website_field(setting_name):
+    """Field on ``website`` holding a setting, e.g. KOUNT_MAX_RETRIES -> kount_max_retries."""
+    return 'kount_' + setting_name[len('KOUNT_'):].lower()
 
 
-def get_config(env):
-    return build_config(stored_values(env))
+def stored_values(website):
+    """Read a website's saved Kount values as raw text (server side, sudo)."""
+    if not website:
+        return {}
+    website = website.sudo()
+    values = {}
+    for setting in SETTINGS:
+        field = website._fields[website_field(setting.name)]
+        value = website[field.name]
+        if field.type == 'boolean':
+            values[setting.name] = 'true' if value else 'false'
+        elif field.type == 'integer':
+            values[setting.name] = str(value)
+        else:
+            values[setting.name] = value or ''
+    return values
+
+
+def get_config(env, website=None):
+    """Effective configuration for ``website`` (default: the current website)."""
+    website = website or env['website'].get_current_website()
+    return build_config(stored_values(website), channel=website.name if website else '')

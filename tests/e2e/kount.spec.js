@@ -13,9 +13,21 @@ const shell = (code) => compose(['exec', '-T', 'web', '/entrypoint.sh', 'odoo', 
   '--no-http', '--log-level=error'], code);
 
 function setKount(values) {
-  const lines = Object.entries(values).map(([k, v]) =>
-    `env['ir.config_parameter'].sudo().set_param('sale_kount.${k.toLowerCase()}', ${JSON.stringify(v)})`);
-  shell(lines.join('\n') + '\nenv.cr.commit()\nenv.registry.signal_changes()\n');
+  // Kount is configured per website; the store is the first website. One validated write.
+  const vals = JSON.stringify(values);
+  shell([
+    'import json',
+    'from odoo.addons.sale_kount.services.config import website_field',
+    'w = env["website"].search([], limit=1, order="id")',
+    `raw = json.loads(${JSON.stringify(vals)})`,
+    'vals = {}',
+    'for k, v in raw.items():',
+    '    f = w._fields[website_field(k)]',
+    '    vals[f.name] = (v == "true") if f.type == "boolean" else (int(v) if f.type == "integer" else (v or False))',
+    'w.sudo().write(vals)',
+    'env.cr.commit()',
+    'env.registry.signal_changes()',
+  ].join('\n') + '\n');
 }
 
 const stopStub = () => compose(['exec', '-T', 'web', 'sh', '-c',
@@ -34,7 +46,7 @@ test.beforeAll(() => {
 
 test.afterAll(() => {
   setKount({KOUNT_ENABLED: 'false', KOUNT_CLIENT_ID: '', KOUNT_API_KEY: '', KOUNT_TEST_DOUBLE_URL: '',
-    KOUNT_DDC_WAIT_MS: ''});
+    KOUNT_DDC_WAIT_MS: '3000'});
   stopStub();
 });
 

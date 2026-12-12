@@ -3,7 +3,7 @@ from odoo import Command
 from odoo.tests import HttpCase, TransactionCase
 
 from odoo.addons.sale_kount.services.client import TokenCache
-from odoo.addons.sale_kount.services.config import PARAM_PREFIX
+from odoo.addons.sale_kount.services.config import website_field
 
 from .kount_stub import KountStub
 
@@ -31,6 +31,7 @@ class KountFixtures:
             'default_code': 'SYN-PAD', 'taxes_id': [Command.clear()],
         })
         cls.order_counter = 0
+        cls.website = cls.env['website'].get_current_website()
 
     def setUp(self):
         super().setUp()
@@ -42,16 +43,25 @@ class KountFixtures:
                        KOUNT_MAX_RETRIES='2', KOUNT_FALLBACK_DECISION='APPROVE',
                        KOUNT_WEBHOOK_PUBLIC_KEY='')
 
-    def set_kount(self, **values):
-        params = self.env['ir.config_parameter'].sudo()
+    def set_kount(self, website=None, **values):
+        """Save Kount settings on a website (default: the current one) in one validated write."""
+        website = (website or self.website).sudo()
+        vals = {}
         for name, value in values.items():
-            params.set_param(PARAM_PREFIX + name.lower(), value)
+            field = website._fields[website_field(name)]
+            if field.type == 'boolean':
+                value = str(value).lower() == 'true'
+            elif field.type == 'integer':
+                value = int(value)
+            vals[field.name] = value or False if field.type != 'integer' else value
+        website.write(vals)
+        self.env.flush_all()
         TokenCache.clear()
 
-    def make_order(self, qty=2):
+    def make_order(self, qty=2, website=None):
         type(self).order_counter += 1
         return self.env['sale.order'].create({
-            'partner_id': self.partner.id,
+            'partner_id': self.partner.id, 'website_id': (website or self.website).id,
             'order_line': [Command.create({'product_id': self.product.id,
                                            'product_uom_qty': qty, 'price_unit': 40.0,
                                            'tax_ids': [Command.clear()]})],

@@ -61,6 +61,8 @@ class KountEvaluation(models.Model):
     sale_order_id = fields.Many2one('sale.order', required=True, readonly=True, index=True,
                                     ondelete='restrict')
     tx_reference = fields.Char('Payment Reference', required=True, readonly=True, index=True)
+    website_id = fields.Many2one('website', readonly=True, index=True, ondelete='restrict',
+                                 help='Website whose Kount configuration and channel were used.')
     transaction_id = fields.Many2one('payment.transaction', compute='_compute_transaction_id')
     fingerprint = fields.Char(readonly=True, required=True)
     environment = fields.Char(readonly=True)
@@ -159,11 +161,15 @@ class KountEvaluation(models.Model):
         return self.env['payment.transaction'].sudo().search(
             [('kount_attempt_id', '=', self.name)], limit=1)
 
+    def _config(self):
+        self.ensure_one()
+        return get_config(self.env, self.website_id or None)
+
     @api.model
-    def kount_ddc_enabled(self):
+    def kount_ddc_enabled(self, website=None):
         """Used by the frontend layout to decide whether to load device collection."""
         try:
-            cfg = get_config(self.env)
+            cfg = get_config(self.env, website or None)
         except KountConfigError:
             return False
         return cfg.screening_ready
@@ -173,17 +179,18 @@ class KountEvaluation(models.Model):
     # ------------------------------------------------------------------------------------------
 
     @api.model
-    def _screen_transaction(self, tx, order, *, device_session_id=None, ddc_collected=False,
-                            user_ip=None):
+    def _screen_transaction(self, tx, order, website, *, device_session_id=None,
+                            ddc_collected=False, user_ip=None):
         """Evaluate ``tx`` with Kount before the provider is asked to authorize it.
 
         Every durable step runs in its own committed cursor so that intent is saved before the
         request is sent and the outcome survives a crash or a rollback of the calling request.
         """
         try:
-            cfg = get_config(self.env)
+            cfg = get_config(self.env, website)
         except KountConfigError as exc:
-            _logger.error('Kount configuration invalid; refusing payment %s: %s', tx.reference, exc)
+            _logger.error('Kount configuration invalid for %s; refusing payment %s: %s',
+                          website.name, tx.reference, exc)
             return ScreeningResult(action='unavailable', attempt_id=False,
                                    message=CUSTOMER_MESSAGES['unavailable'])
 
@@ -194,7 +201,7 @@ class KountEvaluation(models.Model):
         fingerprint = mapping.payload_fingerprint(payload)
         claim_vals = {
             'name': attempt_id, 'sale_order_id': order.id, 'tx_reference': tx.reference,
-            'fingerprint': fingerprint, 'environment': cfg.environment,
+            'fingerprint': fingerprint, 'environment': cfg.environment, 'website_id': website.id,
             'merchant_order_id': order.name, 'device_session_id': sid,
             'ddc_status': 'collected' if sid else ('not_collected' if device_session_id
                                                    else 'no_session'),
@@ -595,7 +602,7 @@ class KountEvaluation(models.Model):
                                  "reconcile or close the attempt.", self.merchant_order_id))
             return
         try:
-            cfg = get_config(self.env)
+            cfg = self._config()
         except KountConfigError:
             return
         budget = kclient.Budget(cfg.deadline)

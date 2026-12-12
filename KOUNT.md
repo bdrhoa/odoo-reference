@@ -52,7 +52,9 @@ Screened transactions are top-level online payments for exactly one sales order 
 
 ## Configuration
 
-Every setting can come from the environment or from **Sales → Configuration → Settings → Kount 360 Fraud Prevention** (administrators only). Precedence: a non-empty environment variable, then the saved setting, then the default. Values set by environment variable are shown read-only in Settings. All values are validated together, and an invalid configuration refuses payments with "temporarily unavailable" rather than silently changing policy. Saving other settings is never blocked by Kount values.
+Kount is configured **per website**: **Website → Configuration → Settings**, choose the website in the selector at the top, then the **Kount 360 Fraud Prevention** block (administrators only). Each website has its own on/off switch, credentials, webhook public key and limits, stored on the `website` record. The website **name** is sent as the Kount `channel`. Orders are screened with their own website's settings. The webhook and device data collection use the website that matches the request's domain, and events verified with one website's key are never applied to another website's order.
+
+Precedence: a non-empty environment variable, which applies to **every** website, then the website's saved value, then the default. Environment values are shown read-only on every website. All of a website's values are validated together when you click Save. An invalid combination is refused with a message naming each problem (for example "Screening is enabled but the Kount API key is missing"), and nothing is saved. A configuration that becomes invalid through environment variables refuses payments with "temporarily unavailable" rather than silently changing policy.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -60,10 +62,9 @@ Every setting can come from the environment or from **Sales → Configuration �
 | `KOUNT_ENVIRONMENT` | `SANDBOX` | `SANDBOX`: `login-uat.equifax.com`, `api-sandbox.kount.com`, DDC `TEST`. `PRODUCTION`: `login.equifax.com`, `api.kount.com`, DDC `PROD` |
 | `KOUNT_CLIENT_ID` | — | Kount 360 client ID (authentication and device collection) |
 | `KOUNT_API_KEY` | — | Portal API key, without a `Basic ` prefix. Write-only in Settings |
-| `KOUNT_CHANNEL` | — | Optional channel configured in Kount |
 | `KOUNT_MAX_RETRIES` | `2` | Additional attempts, 0–3 |
 | `KOUNT_FALLBACK_DECISION` | `APPROVE` | `APPROVE` or `DECLINE`, used only after a definitive Evaluate Order failure |
-| `KOUNT_WEBHOOK_PUBLIC_KEY` | — | Portal RSA public key, PEM or bare base64 SPKI. Settings shows its SHA-256 fingerprint |
+| `KOUNT_WEBHOOK_PUBLIC_KEY` | — | Portal RSA public key, pasted exactly as the portal shows it: one base64 line starting `MII…` (PEM also accepted). Settings shows its SHA-256 fingerprint |
 | `KOUNT_TIMEOUT_SECONDS` | `5` | Per-attempt timeout (1–30) |
 | `KOUNT_DEADLINE_SECONDS` | `15` | Whole-operation budget (2–60) |
 | `KOUNT_WEBHOOK_MAX_AGE_SECONDS` | `2700` | Oldest accepted webhook timestamp |
@@ -73,7 +74,9 @@ Every setting can come from the environment or from **Sales → Configuration �
 
 Environment values reach the Odoo container only from an optional, gitignored `kount.env` file next to `docker-compose.yml`. Copy [kount.env.example](kount.env.example). Compose deliberately does **not** read `KOUNT_*` variables from your shell: credentials exported for other tools, such as the Kount Developer MCP, are therefore never inherited by the store. After editing `kount.env`, run `docker compose up -d` to recreate the web container. Settings changes apply to the next payment, and saving them clears cached tokens.
 
-An API key saved in Settings is stored server-side in `ir.config_parameter`, like other Odoo provider keys, and is never displayed again. Prefer `kount.env` for real credentials.
+An API key saved in Settings is stored on the website record (readable only by administrators), like other Odoo provider keys, and is never displayed again: leave the field empty to keep it. Prefer `kount.env` for real credentials when every website uses the same Kount account.
+
+Upgrading from module version 1.0 copies the old global settings (`sale_kount.*` system parameters) to every website and deletes the parameters.
 
 ### Setup and deployment
 

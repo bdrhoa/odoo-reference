@@ -45,8 +45,10 @@ class KountWebhookController(http.Controller):
             _logger.info('Kount webhook test ping (%d bytes)', len(body))
             return _reply(200, 'test_ping')
 
+        # The receiving website (resolved from the request's domain) supplies the exact key.
+        website = request.env['website'].sudo().get_current_website()
         try:
-            cfg = get_config(request.env)
+            cfg = get_config(request.env, website)
         except KountConfigError:
             cfg = None
         if not cfg or not cfg.webhook_public_key_der:
@@ -75,7 +77,7 @@ class KountWebhookController(http.Controller):
         key = str(event_id) if event_id else hashlib.sha256(timestamp.encode() + body).hexdigest()
         vals = {
             'event_key': key[:200], 'event_timestamp': timestamp[:64], 'body_sha256': body_hash,
-            'key_fingerprint': fingerprint, 'signature_verified': True,
+            'key_fingerprint': fingerprint, 'signature_verified': True, 'website_id': website.id,
             **Event._summary_from_payload(payload),
         }
         event, is_new = Event._record(vals)
@@ -93,8 +95,4 @@ class KountWebhookController(http.Controller):
             state = 'failed'
         return _reply(200, state)
 
-
-def webhook_url(env):
-    base = env['ir.config_parameter'].sudo().get_param('web.base.url', '')
-    return base.rstrip('/') + WEBHOOK_ROUTE
 

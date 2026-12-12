@@ -63,7 +63,7 @@ The tests create real local orders, reservations, portal accounts and payment re
 
 ## Kount fraud screening
 
-The `sale_kount` add-on screens online payments for sales orders with Kount 360 before authorization, collects device data, reports payment events, applies signed reviewer decisions and holds deliveries until the fraud outcome allows them. It is installed by `make init` and stays off until configured. Credentials go in an optional, gitignored `kount.env` (see `kount.env.example`); Compose never reads `KOUNT_*` from the shell. `make tools` also copies the pinned Kount Web Client SDK into the add-on. Configuration, required external setup, tests and limitations are in [KOUNT.md](KOUNT.md).
+The `sale_kount` add-on screens online payments for sales orders with Kount 360 before authorization, collects device data, reports payment events, applies signed reviewer decisions and holds deliveries until the fraud outcome allows them. It is installed by `make init` and stays off until configured per website in Website → Configuration → Settings; the website name is sent as the Kount channel. Credentials can also go in an optional, gitignored `kount.env` (see `kount.env.example`); Compose never reads `KOUNT_*` from the shell. `make tools` also copies the pinned Kount Web Client SDK into the add-on. Configuration, required external setup, tests and limitations are in [KOUNT.md](KOUNT.md).
 
 ## Source and extensions
 

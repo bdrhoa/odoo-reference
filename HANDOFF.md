@@ -66,7 +66,7 @@ Run `make health`, or `make start` if stopped. Run setup first on another checko
 
 ## Kount 360 integration · 12 December 2026
 
-Branch `poc/kount-run-121201` adds the `sale_kount` add-on: pre-authorization screening on every online sales-order payment, device data collection, lifecycle PATCH reporting, a signed reviewer webhook at `/kount/webhook`, and a delivery hold. It defaults to Sandbox and is disabled until configured. Kount settings reach the container only from a gitignored `kount.env`. Details are in [KOUNT.md](KOUNT.md).
+Branch `poc/kount-run-121201` adds the `sale_kount` add-on: pre-authorization screening on every online sales-order payment, device data collection, lifecycle PATCH reporting, a signed reviewer webhook at `/kount/webhook`, and a delivery hold. It defaults to Sandbox and is disabled until configured. Kount is configured per website (Website → Configuration → Settings), with the website name as the Kount channel; a gitignored `kount.env` can override every website. Details are in [KOUNT.md](KOUNT.md).
 
 Verified locally against a Kount test double, with synthetic data only:
 - 78/78 Odoo tests

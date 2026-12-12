@@ -20,7 +20,7 @@ class KountDeviceCollection(http.Controller):
     @http.route('/kount/ddc/config', type='jsonrpc', auth='public', methods=['POST'])
     def ddc_config(self):
         try:
-            cfg = get_config(request.env)
+            cfg = get_config(request.env, request.env['website'].get_current_website())
         except KountConfigError:
             return {'enabled': False}
         if not cfg.screening_ready:

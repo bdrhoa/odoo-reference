@@ -42,6 +42,8 @@ class KountWebhookEvent(models.Model):
         ('test_ping', 'Test ping')], default='received', required=True, readonly=True, index=True)
     detail = fields.Char(readonly=True)
     evaluation_id = fields.Many2one('kount.evaluation', readonly=True, index=True)
+    website_id = fields.Many2one('website', readonly=True, index=True,
+                                 help='Website whose webhook public key verified this event.')
 
     _event_unique = models.Constraint('UNIQUE(event_key)', 'Duplicate webhook event.')
 
@@ -89,6 +91,13 @@ class KountWebhookEvent(models.Model):
         if evaluation.state != 'decided':
             self.write({'state': 'deferred', 'evaluation_id': evaluation.id,
                         'detail': 'evaluation outcome not resolved yet'})
+            return self.state
+        if self.website_id and evaluation.website_id and evaluation.website_id != self.website_id:
+            self.write({'state': 'ignored', 'evaluation_id': evaluation.id,
+                        'detail': 'signed with another website key than the evaluated order'})
+            evaluation._escalate('Kount event %s was verified for website %s but the order was '
+                                 'screened for %s.' % (self.event_key, self.website_id.name,
+                                                       evaluation.website_id.name))
             return self.state
         if evaluation.merchant_order_id and self.merchant_order_id and \
                 evaluation.merchant_order_id != self.merchant_order_id:
