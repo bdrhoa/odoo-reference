@@ -53,13 +53,17 @@ As administrator open [developer mode](http://localhost:8069/odoo?debug=1), then
 | `make init` or `make install` | Stop web, initialize the database and install required modules |
 | `make seed` | Stop web and refresh seeded records. Follow with start |
 | `make source`, `make tools` | Extract code or reinstall browser tooling |
-| `make test` | Run serial browser and Odoo ORM checks against the running store |
+| `make test` | Run serial browser and Odoo ORM checks against the running store, including Kount checkout against a local stub |
 | `make reset CONFIRM=DELETE` | Remove this Compose project's containers, network and both data volumes |
 | `make rebuild CONFIRM=DELETE` | Reset, set up and start again |
 
 Check the active Compose project before destructive commands. Reset keeps local credentials, dependencies and the source copy. After reset alone, run setup and start.
 
 The tests create real local orders, reservations, portal accounts and payment records. Each case uses a new browser context. Guest emails are unique and the browser cart line identifies the exact order checked by the ORM. Leave Alex's cart empty. Avoid concurrent use of the same test account. Test failures write screenshots, page text and recent logs under ignored `test-results/`. Treat them as private. The browser exercises checkout, then the server-side checks invoke Odoo's own capture wizard and payment actions.
+
+## Kount fraud screening
+
+The `sale_kount` add-on screens online payments for sales orders with Kount 360 before authorization, collects device data, reports payment events, applies signed reviewer decisions and holds deliveries until the fraud outcome allows them. It is installed by `make init` and stays off until configured. Credentials go in an optional, gitignored `kount.env` (see `kount.env.example`); Compose never reads `KOUNT_*` from the shell. `make tools` also copies the pinned Kount Web Client SDK into the add-on. Configuration, required external setup, tests and limitations are in [KOUNT.md](KOUNT.md).
 
 ## Source and extensions
 

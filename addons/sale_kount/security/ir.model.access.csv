@@ -1,0 +1,8 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_kount_evaluation_user,kount.evaluation salesman,model_kount_evaluation,sales_team.group_sale_salesman,1,0,0,0
+access_kount_evaluation_manager,kount.evaluation manager,model_kount_evaluation,sales_team.group_sale_manager,1,1,0,0
+access_kount_evaluation_system,kount.evaluation system,model_kount_evaluation,base.group_system,1,1,1,1
+access_kount_report_manager,kount.report manager,model_kount_report,sales_team.group_sale_manager,1,1,0,0
+access_kount_report_system,kount.report system,model_kount_report,base.group_system,1,1,1,1
+access_kount_webhook_event_manager,kount.webhook.event manager,model_kount_webhook_event,sales_team.group_sale_manager,1,0,0,0
+access_kount_webhook_event_system,kount.webhook.event system,model_kount_webhook_event,base.group_system,1,1,1,1

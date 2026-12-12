@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Recovery triggers ship with the module so every install/upgrade registers them. -->
+    <record id="cron_kount_recovery" model="ir.cron">
+        <field name="name">Kount: recover screening, REVIEW capture, refunds and deferred webhooks</field>
+        <field name="model_id" ref="model_kount_evaluation"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_recover()</field>
+        <field name="interval_number">5</field>
+        <field name="interval_type">minutes</field>
+        <field name="active" eval="True"/>
+    </record>
+    <record id="cron_kount_reporting" model="ir.cron">
+        <field name="name">Kount: send payment lifecycle updates</field>
+        <field name="model_id" ref="model_kount_report"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_send()</field>
+        <field name="interval_number">2</field>
+        <field name="interval_type">minutes</field>
+        <field name="active" eval="True"/>
+    </record>
+</odoo>

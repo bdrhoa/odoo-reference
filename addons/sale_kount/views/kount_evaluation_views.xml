@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="kount_evaluation_view_list" model="ir.ui.view">
+        <field name="name">kount.evaluation.list</field>
+        <field name="model">kount.evaluation</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0" decoration-danger="state == 'unknown' or escalated"
+                  decoration-warning="review_state in ('open', 'conflict')">
+                <field name="create_date" string="Created"/>
+                <field name="sale_order_id"/>
+                <field name="tx_reference"/>
+                <field name="state" widget="badge"/>
+                <field name="decision"/>
+                <field name="decision_source"/>
+                <field name="review_state"/>
+                <field name="capture_state" optional="show"/>
+                <field name="refund_state" optional="show"/>
+                <field name="ddc_status" optional="hide"/>
+                <field name="kount_order_id" optional="show"/>
+                <field name="escalated" optional="show"/>
+                <field name="environment" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="kount_evaluation_view_form" model="ir.ui.view">
+        <field name="name">kount.evaluation.form</field>
+        <field name="model">kount.evaluation</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0">
+                <header>
+                    <button name="action_reconcile_now" type="object" string="Reconcile now"
+                            invisible="state != 'unknown' or not kount_order_id"
+                            groups="sales_team.group_sale_manager"/>
+                    <button name="action_close_attempt" type="object" string="Close attempt"
+                            invisible="state not in ('pending', 'sending', 'unknown')"
+                            groups="sales_team.group_sale_manager"
+                            confirm="Close this attempt only after confirming in the Kount portal that it needs no further action. The order hold is released."/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="sale_order_id" readonly="1"/></h1>
+                        <div class="text-muted">Attempt <field name="name" class="oe_inline"/></div>
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="decision_source != 'fallback'">
+                        This decision was applied locally after a definitive Kount failure. It is not a Kount decision.
+                    </div>
+                    <div class="alert alert-danger" role="alert" invisible="not escalated">
+                        <field name="escalation_reason" readonly="1"/>
+                    </div>
+                    <group>
+                        <group string="Decision">
+                            <field name="decision"/>
+                            <field name="decision_source"/>
+                            <field name="fallback_reason" invisible="not fallback_reason"/>
+                            <field name="failure_reason" invisible="not failure_reason"/>
+                            <field name="decided_at"/>
+                            <field name="tx_reference"/>
+                            <field name="transaction_id"/>
+                        </group>
+                        <group string="Kount">
+                            <field name="environment"/>
+                            <field name="kount_order_id"/>
+                            <field name="kount_transaction_id"/>
+                            <field name="merchant_order_id"/>
+                            <field name="correlation_id"/>
+                            <field name="ddc_status"/>
+                            <field name="device_session_id"/>
+                            <field name="kount_device_id"/>
+                        </group>
+                        <group string="Review">
+                            <field name="review_state"/>
+                            <field name="reviewer_decision"/>
+                            <field name="reviewer_decided_at"/>
+                            <field name="reviewer_event_id"/>
+                            <field name="conflict_event_ids" widget="many2many_tags" invisible="not conflict_event_ids"/>
+                            <field name="capture_state"/>
+                            <field name="capture_reference"/>
+                            <field name="refund_state"/>
+                            <field name="refund_reference"/>
+                            <field name="bypass_detected" invisible="not bypass_detected"/>
+                        </group>
+                        <group string="Requests">
+                            <field name="sent_at"/>
+                            <field name="attempt_count"/>
+                            <field name="token_requests"/>
+                            <field name="api_requests"/>
+                        </group>
+                    </group>
+                    <group string="Operator reconciliation" invisible="state != 'unknown' or kount_order_id"
+                           groups="sales_team.group_sale_manager">
+                        <field name="operator_kount_order_id"/>
+                        <button name="action_reconcile_operator_order_id" type="object"
+                                string="Reconcile with this Kount order ID" class="btn-secondary"/>
+                    </group>
+                    <notebook>
+                        <page string="Lifecycle updates">
+                            <field name="report_ids">
+                                <list>
+                                    <field name="create_date"/>
+                                    <field name="status"/>
+                                    <field name="transaction_reference"/>
+                                    <field name="state" widget="badge"/>
+                                    <field name="attempts"/>
+                                    <field name="last_error"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Attempt history">
+                            <field name="attempt_log"/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="kount_evaluation_view_search" model="ir.ui.view">
+        <field name="name">kount.evaluation.search</field>
+        <field name="model">kount.evaluation</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="sale_order_id"/>
+                <field name="kount_order_id"/>
+                <field name="tx_reference"/>
+                <filter name="needs_attention" string="Needs attention"
+                        domain="['|', '|', ('escalated', '=', True), ('state', '=', 'unknown'), ('review_state', '=', 'conflict')]"/>
+                <filter name="review_open" string="Review open" domain="[('review_state', '=', 'open')]"/>
+                <filter name="fallback" string="Fallback decisions" domain="[('decision_source', '=', 'fallback')]"/>
+                <filter name="not_sent" string="Not sent" domain="[('state', '=', 'failed')]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_kount_evaluation" model="ir.actions.act_window">
+        <field name="name">Kount Evaluations</field>
+        <field name="res_model">kount.evaluation</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'search_default_needs_attention': 0}</field>
+    </record>
+</odoo>

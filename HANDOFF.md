@@ -63,3 +63,15 @@ During development the billing selector matched Add and Edit, an early status re
 ## Next session
 
 Run `make health`, or `make start` if stopped. Run setup first on another checkout. Inspect the seeded catalog and use Sam for manual work. Test orders and accounts remain in the default database, including records from debugging. Use a separate project and port for a pristine run. Do not assume consecutive order numbers. Inspect failed test artifacts locally, and review scheduled processing separately if investigating accounting or mail. No manual setup is pending. The local tax model, disabled outbound mail and test-only payment scope are deliberate limitations.
+
+## Kount 360 integration · 12 December 2026
+
+Branch `poc/kount-run-121201` adds the `sale_kount` add-on: pre-authorization screening on every online sales-order payment, device data collection, lifecycle PATCH reporting, a signed reviewer webhook at `/kount/webhook`, and a delivery hold. It defaults to Sandbox and is disabled until configured. Kount settings reach the container only from a gitignored `kount.env`. Details are in [KOUNT.md](KOUNT.md).
+
+Verified locally against a Kount test double, with synthetic data only:
+- 78/78 Odoo tests
+- 3/3 Kount browser tests, with every external browser request aborted
+- the existing 8 store tests, with the module installed and disabled
+- MCP payload validation: valid
+
+Not yet done: any Sandbox call, webhook registration and public key, end-to-end device collection, an independent review, and an evaluator run. Nothing is committed.

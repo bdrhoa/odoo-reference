@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+kount.env
 upstream/
 node_modules/
 test-results/
@@ -8,3 +9,4 @@ playwright-report/
 *.log
 __pycache__/
 .DS_Store
+addons/sale_kount/static/lib/

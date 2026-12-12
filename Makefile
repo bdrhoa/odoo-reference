@@ -7,6 +7,7 @@ source: env
 tools:
 	npm ci
 	npx playwright install chromium --only-shell
+	sh scripts/kount_sdk.sh
 setup: source tools
 	$(MAKE) init
 	$(MAKE) seed

@@ -25,6 +25,11 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
       SHOPPER_PASSWORD: ${SHOPPER_PASSWORD:?}
       STORE_PORT: ${PORT:-8069}
+    # Kount settings come only from this optional, gitignored file (never from the shell),
+    # so credentials exported for other tools are not inherited. See KOUNT.md.
+    env_file:
+      - path: kount.env
+        required: false
     ports:
       - "127.0.0.1:${PORT:-8069}:8069"
     volumes:

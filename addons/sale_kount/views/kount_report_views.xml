@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="kount_report_view_list" model="ir.ui.view">
+        <field name="name">kount.report.list</field>
+        <field name="model">kount.report</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0" decoration-danger="state in ('unknown', 'rejected', 'escalated')">
+                <field name="create_date"/>
+                <field name="evaluation_id"/>
+                <field name="sale_order_id"/>
+                <field name="status"/>
+                <field name="transaction_reference"/>
+                <field name="state" widget="badge"/>
+                <field name="attempts"/>
+                <field name="next_attempt_at"/>
+                <field name="last_error"/>
+                <button name="action_requeue" type="object" string="Requeue" icon="fa-repeat"
+                        invisible="state not in ('unknown', 'rejected', 'escalated')"
+                        confirm="Requeue only after confirming in the Kount portal that this update was not applied."/>
+            </list>
+        </field>
+    </record>
+    <record id="action_kount_report" model="ir.actions.act_window">
+        <field name="name">Kount Lifecycle Updates</field>
+        <field name="res_model">kount.report</field>
+        <field name="view_mode">list</field>
+    </record>
+</odoo>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_kount_root" name="Kount" parent="sale.menu_sale_report" sequence="90"
+              groups="sales_team.group_sale_manager"/>
+    <menuitem id="menu_kount_evaluation" name="Evaluations" parent="menu_kount_root"
+              action="action_kount_evaluation" sequence="10"/>
+    <menuitem id="menu_kount_report" name="Lifecycle Updates" parent="menu_kount_root"
+              action="action_kount_report" sequence="20"/>
+    <menuitem id="menu_kount_webhook_event" name="Webhook Events" parent="menu_kount_root"
+              action="action_kount_webhook_event" sequence="30" groups="base.group_system"/>
+</odoo>
