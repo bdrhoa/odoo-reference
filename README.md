@@ -4,7 +4,7 @@ A local US retail store built with Odoo 19 Community. Odoo serves the catalog, c
 
 ## Start here
 
-On the Mac, install Docker Desktop with Compose, Git, Make, OpenSSL and Node with npm (tested versions in [HANDOFF.md](HANDOFF.md)). Start Docker Desktop. Allow several GB for images, the source copy and browser. The first installation needs internet access. Run from this directory with port 8069 free.
+On the Mac, install Docker Desktop with Compose, Git, Make, Python 3.9+ and Node with npm (tested versions in [HANDOFF.md](HANDOFF.md)). Start Docker Desktop. Allow several GB for images, the source copy and browser. The first installation needs internet access. Run from this directory with port 8069 free.
 
 ```sh
 make setup
@@ -12,7 +12,7 @@ make start
 make test
 ```
 
-Setup creates a private local `.env` if absent, extracts the pinned runtime source, installs locked Playwright dependencies and Chromium, initializes database `reference` without general demo data, installs modules and runs a transactional ORM seed. It stops the web server before setup writes. Run `make start` afterward. Repeating setup preserves orders and existing inventory, reapplies seed settings and restores seeded passwords from the file. Use a dedicated checkout and project per independent store.
+Setup creates a private local `.env` if absent, extracts the pinned runtime source, installs locked Playwright dependencies and Chromium, initializes database `reference` without general demo data, installs modules and runs a transactional ORM seed. It stops the web server before setup writes. Run `make start` afterward. Repeating setup preserves orders and existing inventory, reapplies seed settings and restores seeded passwords from the file. Use the POC commands below for independent stores in this checkout.
 
 Open [the shop](http://localhost:8069/shop), [customer orders](http://localhost:8069/my/orders), [sign-in](http://localhost:8069/web/login) or [Sales](http://localhost:8069/odoo/sales). Use separate browser profiles for admin and shoppers.
 
@@ -76,47 +76,47 @@ Under `upstream/odoo/addons/` see `website_sale/controllers/`, `website_sale/vie
 
 References include [Odoo 19 requirements](https://www.odoo.com/documentation/19.0/administration/on_premise/source.html), [official container configuration](https://github.com/docker-library/docs/blob/master/odoo/README.md) and [Demo payments](https://www.odoo.com/documentation/19.0/applications/finance/payment_providers/demo.html).
 
-## Isolated POC runs on the Mac
+## POC branches in one checkout
 
-Use Python 3.9+ and the same prerequisites as the baseline. From the main checkout run:
-
-```sh
-./poc new
-./poc list
-```
-
-The default ID is today's month and day plus the next available sequence, for example `121101`. To pick both ID and port yourself, run `./poc new 121101 --port 8171` instead. Use a new ID each time. The default port search starts at 8070 and reserves ports for previous runs.
-
-Each run branches from the **current local main commit** as `poc/kount-run-<ID>`. No fetch, push or branch switch occurs in the original checkout. The script prints the commit, checkout, Docker project and store URL. It creates a fresh database and filestore from the baseline's seed instructions. Orders and other edits in your main store are excluded. The generated worktree's private `.env` holds its project name, port and new passwords. Keep this file in place. Avoid overriding its Compose settings or port in your shell.
-
-Open the printed worktree to develop. For example, for run 121101:
+Stay in the original Odoo directory. Run one store at a time because Docker bind-mounts the current checkout's configuration, scripts and add-ons.
 
 ```sh
-cd ~/.codex/worktrees/odoo-poc-121101/Odoo
-make test
+./poc new                # Switch to a fresh run and start it
+./poc list               # Show IDs, ports and Docker status
+./poc main               # Stop the run and start the baseline
+./poc switch 121101      # Resume this example run with its original volumes
+./poc stop 121101        # Stop without changing branches or deleting data
+./poc start 121101       # Alias for switch
 ```
 
-Use the original checkout's `upstream/odoo` for source inspection. New runs skip that large copy. If setup is interrupted, inspect the printed worktree and its `.env` first. With the correct run-specific project name and port present, retry there with `make tools && make init && make seed && make start`.
+Each new branch starts at the current local main commit. The script creates a private environment, a Compose project and freshly seeded database and filestore volumes. It picks the next MMDD sequence and an available port starting at 8070. For explicit settings use `./poc new trial-2 --port 8171`. The branch is then `poc/kount-run-trial-2`. Nothing is fetched or pushed. Commit or stash changes before using the script to change branches.
 
-### Stop or remove run data
+### Environment selection
 
-Use the following from the main checkout. Substitute an actual ID from `./poc list`.
+`make env` (also run by setup) installs a local Git post-checkout hook and stores the baseline environment in `.git/odoo-runs/main.env`. Each POC has `run-<ID>.env` and `<ID>.json` in that directory. The ignored `.env` symlink points at the current branch's credentials. Keep these files private and back them up with their volumes. Avoid exporting Compose, port or credential overrides in the shell.
+
+Ordinary Git commands work too. The hook stops the previous project **after** Git changes files and selects the matching environment. Start the selected store yourself with `make start`. Use the POC commands above to stop the previous store before switching and automatically start the new one.
 
 ```sh
-./poc stop 121101          # Keep database and filestore
-./poc start 121101         # Resume
-./poc stop 121101
-./poc clean 121101         # Preview one stopped run
-./poc clean 121101 --confirm
+git switch poc/kount-run-121101
+make start
+git checkout main
+make start
 ```
 
-For a batch, preview stopped runs at least 14 days old and then repeat with explicit confirmation:
+Unregistered or detached branches have no selected environment. Git hooks and private files are local to this clone. Fetching a remote branch alone does not restore its environment or Docker data. If Git reports a hook failure, check `git branch --show-current`, restore Docker access and run `make env` before starting. If an existing hook or custom hooks path prevents installation, preserve it and reconcile the local hook configuration before retrying. The installer never replaces unrelated hooks.
+
+All branches share the ignored source copy, host dependencies and test artifacts. Run `make tools` after switching if dependencies changed. To finish interrupted initialization on the new branch, use `make tools && make init && make seed && make start`.
+
+### Remove old Docker data
 
 ```sh
-./poc prune --days 14
-./poc prune --days 14 --confirm
+./poc clean 121101                # Preview a stopped run
+./poc clean 121101 --confirm      # Remove its Docker resources
+./poc prune --days 14             # Preview stopped runs at least 14 days old
+./poc prune --days 14 --confirm   # Remove those runs' Docker resources
 ```
 
-Age is measured in full days since creation, independent of last use. Zero includes every stopped run. Both commands skip active runs. Confirmed cleanup permanently removes the listed stopped containers, network and both volumes, including orders and attachments. It keeps code, worktrees, branches, local credentials, test artifacts and shared images. A cleaned run shows as `no Docker data`. Create a new ID for a fresh run.
+Age is measured in full days since creation. Zero includes every stopped run. Both commands skip active runs. Confirmed removal permanently deletes the listed stopped containers, network and both volumes, including orders and attachments. Branches, environment files, test artifacts and shared images remain. Cleaned runs show as `no Docker data`. Use a new ID for another fresh run.
 
-Only runs registered in this clone's Git common directory under `odoo-runs/` are managed. Keep this directory to retain the mapping. Cleanup checks Compose labels and expected resource names, and refuses unexpected services or volumes. It never runs Docker-wide prune. A manually created project or another clone's runs are outside its scope.
+Cleanup only manages registered POCs from this clone and checks Docker labels and resource names. It never runs Docker-wide prune.

@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := setup
 .PHONY: env setup init install seed start stop restart logs health reset rebuild test source tools
 env:
-	sh scripts/env.sh
+	python3 scripts/branch_env.py
 source: env
 	sh scripts/source.sh
 tools:
@@ -18,19 +18,19 @@ seed: env
 start: env
 	docker compose up -d --wait
 	$(MAKE) health
-stop:
+stop: env
 	docker compose stop
 restart: stop
 	$(MAKE) start
-logs:
+logs: env
 	docker compose logs --tail 100 -f
-health:
+health: env
 	docker compose ps
 	docker compose exec -T db pg_isready -U odoo -d reference
 	docker compose exec -T web curl -fsS http://127.0.0.1:8069/shop | grep 'Desk Pad' >/dev/null
 test: health
 	node --env-file=.env node_modules/@playwright/test/cli.js test
-reset:
+reset: env
 	@test "$(CONFIRM)" = DELETE || (echo "Requires CONFIRM=DELETE (erases store volumes)"; exit 1)
 	docker compose down -v
 rebuild: reset

@@ -11,8 +11,9 @@ import socket
 import subprocess
 import sys
 
+from scripts import branch_env
+
 ROOT = Path(__file__).resolve().parent
-WORKTREES = Path.home() / '.codex/worktrees'
 LABEL = 'com.docker.compose.'
 
 
@@ -29,10 +30,6 @@ def run_id(value):
     if not re.fullmatch('[a-z0-9][a-z0-9-]{0,39}', value):
         raise argparse.ArgumentTypeError('Use 1-40 lowercase letters, digits or hyphens, starting with a letter or digit')
     return value
-
-
-def worktree(name):
-    return WORKTREES / ('odoo-poc-' + name) / 'Odoo'
 
 
 def load_runs(registry):
@@ -73,38 +70,69 @@ def create(args, runs, registry):
         branches = output('git', 'branch', '-a', '--format=%(refname:short)').splitlines()
         for i in range(1, 10000):
             name = f'{prefix}{i:02d}'
-            if (name not in runs and not worktree(name).exists()
+            if (name not in runs
                     and not any(b.endswith('poc/kount-run-' + name) for b in branches)):
                 break
         else:
             raise ValueError('Supply an explicit run ID')
-    tree = worktree(name)
-    branch = 'poc/kount-run-' + name
-    check(name not in runs and not tree.exists(), 'Run already exists. Use a fresh ID.')
+    branch = branch_env.PREFIX + name
+    check(name not in runs and not (registry / f'run-{name}.env').exists() and
+          not output('git', 'branch', '--list', branch), 'Run already exists. Use a fresh ID.')
+    prepare_switch()
     port = free_port(args.port, runs)
     project = 'odoo19-poc-' + name + '-' + secrets.token_hex(6)
     sha = output('git', 'rev-parse', '--verify', 'refs/heads/main^{commit}')
     output('docker', 'info', '--format', '{{.ServerVersion}}')
-    subprocess.run(['git', 'worktree', 'add', '-b', branch, str(tree), sha], cwd=ROOT, check=True)
+    branch_env.generate(registry / f'run-{name}.env', project, port)
     record = dict(project=project, port=port, created=dt.datetime.now(dt.timezone.utc).isoformat(),
                   baseline=sha)
     with (registry / (name + '.json')).open('x') as f:
         json.dump(record, f)
-    env = run_env()
-    subprocess.run(['sh', 'scripts/env.sh'], cwd=tree, env=env, check=True)
-    with (tree / '.env').open('a') as f:
-        f.write(f'COMPOSE_PROJECT_NAME={project}\nPORT={port}\n')
-    print(f'{branch} from {sha}\n{tree}\n{project} on port {port}', flush=True)
-    check(compose_project(tree, env) == project, 'Unexpected Compose project, refusing setup')
+    print(f'{branch} from {sha} on port {port}', flush=True)
+    checkout(branch, project, sha)
     for target in ('tools', 'init', 'seed', 'start'):
-        subprocess.run(['make', target], cwd=tree, env=env, check=True)
-    print(f'Run {name} ready at http://localhost:{port}/shop\ncd "{tree}" && make test')
+        subprocess.run(['make', target], env=run_env(), check=True)
+    print(f'Run {name} ready at http://localhost:{port}/shop. Run make test here.')
 
 
-def compose_project(tree, env):
+def prepare_switch():
+    check(not output('git', 'status', '--porcelain'), 'Commit or stash changes before switching.')
+    branch_env.install()
+
+
+def checkout(branch, project, start_point=None):
+    current = output('git', 'branch', '--show-current')
+    if current != branch:
+        if current == 'main' or current.startswith(branch_env.PREFIX):
+            branch_env.select(initialize=True)
+            branch_env.stop_project(branch_env.project_for(Path('.env').resolve()))
+        args = ['-c', branch, start_point] if start_point else [branch]
+        subprocess.run(['git', 'switch', *args], check=True)
+    branch_env.select(initialize=True)
     config = subprocess.check_output(['docker', 'compose', 'config', '--format', 'json'],
-                                     cwd=tree, env=env)
-    return json.loads(config)['name']
+                                     env=run_env())
+    check(json.loads(config)['name'] == project, 'Unexpected Compose project, refusing startup')
+
+
+def switch(name, runs, registry):
+    if name:
+        check(name in runs, 'Unknown run. Use ./poc list')
+        project = runs[name]['project']
+        branch = branch_env.PREFIX + name
+        check((registry / f'run-{name}.env').is_file(), 'Missing run environment')
+        check(sum(kind == 'volume' for kind, *_ in resources(name, project)) == 2,
+              'Missing volumes. Create a new run or restore the original data.')
+    else:
+        branch, project = 'main', branch_env.BASE
+    check(output('git', 'branch', '--list', branch), 'Missing local branch ' + branch)
+    if output('git', 'branch', '--show-current') != branch:
+        prepare_switch()
+    checkout(branch, project)
+    subprocess.run(['make', 'start'], env=run_env(), check=True)
+    address = subprocess.check_output(['docker', 'compose', 'port', 'web', '8069'],
+                                      env=run_env(), text=True)
+    port = address.strip().rsplit(':', 1)[-1]
+    print(f'Store ready at http://localhost:{port}/shop')
 
 
 def resources(name, project):
@@ -122,7 +150,7 @@ def resources(name, project):
             labels = item.get('Config', item).get('Labels') or {}
             check(labels.get(LABEL + 'project') == project, 'Project label mismatch')
             if kind == 'container':
-                check(labels.get(LABEL + 'project.working_dir') == str(worktree(name)),
+                check(labels.get(LABEL + 'project.working_dir') == str(ROOT),
                       'Unexpected checkout for ' + project)
                 check(labels.get(LABEL + 'service') in ('db', 'web'), 'Unexpected service')
                 active = item['State']['Status'] not in ('created', 'exited', 'dead')
@@ -153,15 +181,6 @@ def manage(args, runs):
         active = [ident for _, _, ident, running in items if running]
         status = 'active' if active else 'stopped' if items else 'no Docker data'
         print(f"{key}  {age}d  {status}  port {data['port']}  {data['project']}")
-        if args.command == 'start':
-            check(sum(kind == 'volume' for kind, *_ in items) == 2,
-                  'Missing volumes. Reinitialize in the worktree or create a new run.')
-            tree = worktree(key)
-            env = run_env()
-            check(compose_project(tree, env) == data['project'], 'Unexpected Compose project')
-            subprocess.run(['make', 'start'], cwd=tree, env=env, check=True)
-            print(f"Store ready at http://localhost:{data['port']}/shop")
-            continue
         if args.command == 'list' or not items:
             continue
         if args.command == 'stop':
@@ -179,7 +198,7 @@ def manage(args, runs):
             for kind, _, ident, _ in items:
                 subprocess.run(['docker', kind, 'rm', ident], check=True)
             check(not resources(key, data['project']), 'Some resources remain')
-            print('  Removed Docker data. Branch and worktree preserved.')
+            print('  Removed Docker data. Branch and environment preserved.')
         else:
             print('  Preview only. Add --confirm to delete.')
 
@@ -194,7 +213,8 @@ def main():
     new.add_argument('run', nargs='?', type=run_id, help='Default MMDD plus sequence')
     new.add_argument('--port', type=int, help='Default first free port starting at 8070')
     commands.add_parser('list', help='Show local runs and Docker status')
-    start = commands.add_parser('start', help='Restart an existing store with its data')
+    commands.add_parser('main', help='Switch to main and start the baseline')
+    start = commands.add_parser('switch', aliases=['start'], help='Check out a run and start it')
     start.add_argument('run', type=run_id)
     stop = commands.add_parser('stop', help='Stop a run without removing data')
     stop.add_argument('run', type=run_id)
@@ -205,12 +225,14 @@ def main():
     for cmd in (clean, prune):
         cmd.add_argument('--confirm', action='store_true', help='Delete listed Docker resources')
     args = parser.parse_args()
+    os.chdir(ROOT)
     check(getattr(args, 'days', 0) >= 0, 'Days must be nonnegative')
-    registry = (ROOT / output('git', 'rev-parse', '--git-common-dir')).resolve() / 'odoo-runs'
-    registry.mkdir(exist_ok=True)
+    registry = branch_env.store()
     runs = load_runs(registry)
     if args.command == 'new':
         create(args, runs, registry)
+    elif args.command in ('switch', 'start', 'main'):
+        switch(getattr(args, 'run', None), runs, registry)
     else:
         manage(args, runs)
 
