@@ -94,19 +94,28 @@ make start
   - **Kount: send payment lifecycle updates** (every 2 minutes) sends payment updates.
   Odoo also triggers both immediately when there is work. They need Odoo's cron runner, which is enabled in this image.
 
-### Exposing the webhook with a Cloudflare tunnel
+### Exposing the webhook with a tunnel
 
 Kount must reach `/kount/webhook` over public HTTPS. On a developer machine:
 
 ```bash
-make kount-tunnel          # start; prints the webhook URL to register in the Kount portal
-make kount-tunnel-status   # public URL, plus a check that only the webhook path is reachable
-make kount-tunnel-stop     # stop; Odoo's webhook URL goes back to the website URL
+make kount-tunnel          # Cloudflare quick tunnel; prints the webhook URL to register in the Kount portal
+make kount-funnel          # or Tailscale Funnel: a fixed URL that works on networks allowing only port 443
+make kount-tunnel-status   # public URL, connection state, and a check that only the webhook path answers
+make kount-tunnel-stop     # stop whichever is running; Odoo's webhook URL goes back to the website URL
 ```
+
+Both kinds put the same `kount-webhook-gate` in front of Odoo, so only `POST /kount/webhook` is reachable. Run one at a time.
+
+**Tailscale Funnel** publishes the gate at `https://<machine>.<tailnet>.ts.net/kount/webhook`. The URL stays the same across restarts and network changes, so it is registered in the Kount portal once. Tailscale connects over port 443, so it works where Cloudflare's port 7844 is blocked. One-time setup by the tailnet admin: enable MagicDNS and HTTPS certificates, and allow Funnel for this machine (the `funnel` node attribute in Access controls; `tailscale funnel` prints the exact link if it is missing). The Tailscale app must be connected while webhooks are expected. `KOUNT_FUNNEL_PORT` picks the public port (443 by default; Funnel also allows 8443 and 10000); the script refuses a port that already serves something else. `make kount-tunnel-status` checks from this machine, which reaches its own Funnel over the tailnet, so it confirms the route but not reachability from the internet.
+
+**Cloudflare quick tunnel:**
 
 `make kount-tunnel` starts the `kount-webhook-gate` Compose service (profile `kount-tunnel`, loopback port `PORT + 1000`). The gate forwards exactly `POST /kount/webhook`, with bodies up to 1 MiB, to Odoo and answers 404 to everything else. The storefront, login, admin and database manager are therefore never exposed. The script then runs a Cloudflare quick tunnel from the locally installed `cloudflared` (`brew install cloudflared`; no Cloudflare account needed) to the gate. It saves the tunnel's `https://….trycloudflare.com` origin as the first website's **Public webhook base URL**, and the webhook URL in Settings follows it. Tunnel state and logs are kept in the gitignored `.kount-tunnel/`.
 
-A quick tunnel's hostname changes on every start, so you have to update the webhook URL in the Kount portal each time, and quick tunnels come with no uptime guarantee. For a fixed URL, use a named tunnel on a domain you control in Cloudflare:
+A quick tunnel's hostname changes on every start, so you have to update the webhook URL in the Kount portal each time, and quick tunnels come with no uptime guarantee.
+
+The tunnel uses HTTP/2 over TCP 443 (`KOUNT_TUNNEL_PROTOCOL`, default `http2`) because some networks block cloudflared's default QUIC (UDP 7844). Either way cloudflared must reach Cloudflare on port 7844; on a network that allows only ports 80 and 443 (common on guest and hotel Wi-Fi) no Cloudflare tunnel can connect, and `make kount-tunnel` stops with that message. Use another network or a VPN. When the machine changes networks or sleeps, cloudflared may lose its connection to Cloudflare while still running; webhooks then fail at Cloudflare and never reach the store. `make kount-tunnel-status` shows the number of connections to Cloudflare and fails when it is 0; restart with `make kount-tunnel-stop kount-tunnel` and register the new URL. For a fixed URL, use a named tunnel on a domain you control in Cloudflare:
 
 ```bash
 cloudflared tunnel login

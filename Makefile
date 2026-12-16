@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := setup
-.PHONY: env setup init install seed start stop restart logs health reset rebuild test source tools kount-tunnel kount-tunnel-status kount-tunnel-stop
+.PHONY: env setup init install seed start stop restart logs health reset rebuild test source tools kount-tunnel kount-funnel kount-tunnel-status kount-tunnel-stop
 env:
 	python3 scripts/branch_env.py
 source: env
@@ -39,6 +39,8 @@ rebuild: reset
 	$(MAKE) start
 kount-tunnel: env
 	sh scripts/kount_tunnel.sh up
+kount-funnel: env
+	sh scripts/kount_tunnel.sh up funnel
 kount-tunnel-status: env
 	sh scripts/kount_tunnel.sh status
 kount-tunnel-stop: env
