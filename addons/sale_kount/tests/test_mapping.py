@@ -60,6 +60,29 @@ class TestMapping(KountCase):
         payload = mapping.build_evaluation_payload(order, self.make_tx(order), 'att-1')
         self.assertNotIn('account', payload)
 
+    def test_phone_numbers(self):
+        us = self.env.ref('base.us')
+        self.assertEqual(mapping.e123_phone('+1 208-555-1212', us), '+12085551212')
+        self.assertEqual(mapping.e123_phone('(208) 555-1212', us), '+12085551212')
+        # Not a possible US number (extra digit): left out, never sent as entered.
+        self.assertIsNone(mapping.e123_phone('20855512121', us))
+        self.assertIsNone(mapping.e123_phone('n/a', us))
+        self.assertIsNone(mapping.e123_phone('', us))
+        self.assertIsNone(mapping.e123_phone(False, us))
+
+    def test_phones_on_billed_and_recipient_person(self):
+        order = self.make_order()
+        order.partner_id.phone = '(208) 555-1212'
+        shipping = self.env['res.partner'].create({
+            'name': 'Ship To', 'type': 'delivery', 'parent_id': order.partner_id.id,
+            'street': '1 Dock St', 'city': 'Boise', 'zip': '83702',
+            'country_id': self.env.ref('base.us').id, 'phone': False})
+        order.partner_shipping_id = shipping
+        payload = mapping.build_evaluation_payload(order, self.make_tx(order), 'att-1')
+        self.assertEqual(payload['transactions'][0]['billedPerson']['phoneNumber'], '+12085551212')
+        self.assertEqual(payload['fulfillment'][0]['recipientPerson']['phoneNumber'], '+12085551212',
+                         'an address without its own phone uses its customer\'s phone')
+
     def test_kount_datetime(self):
         from datetime import datetime
         self.assertEqual(mapping.kount_datetime(datetime(2019, 8, 24, 14, 15, 22)), '2019-08-24T14:15:22.000Z')

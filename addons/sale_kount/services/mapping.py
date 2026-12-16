@@ -59,7 +59,8 @@ def split_name(name):
 
 
 def e123_phone(phone, country):
-    """Format to E.123 international (+CC...) using the phonenumbers library when available."""
+    """Phone in E.123 international form (+CC...), or None when it is not a possible number for its
+    country: invalid input is left out rather than sent to Kount. Validating it is the checkout's job."""
     if not phone:
         return None
     try:
@@ -112,7 +113,8 @@ def person(partner):
     return {
         'name': split_name(partner.name or partner.parent_id.name),
         'emailAddress': _clean(partner.email),
-        'phoneNumber': e123_phone(partner.phone, partner.country_id),
+        'phoneNumber': e123_phone(partner.phone or partner.parent_id.phone,
+                                  partner.country_id or partner.parent_id.country_id),
         'address': address(partner),
     }
 
