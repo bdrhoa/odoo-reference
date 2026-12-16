@@ -37,6 +37,34 @@ class TestMapping(KountCase):
         for key in ('paymentToken', 'bin', 'last4'):
             self.assertNotIn(key, transaction['payment'])
 
+    def test_account_for_registered_user(self):
+        user = self.env['res.users'].create({
+            'name': 'Synthetic Member', 'login': 'member@example.test',
+            'group_ids': [(6, 0, [self.env.ref('base.group_portal').id])],
+        })
+        # The account was opened long before this order.
+        self.env.cr.execute("UPDATE res_users SET create_date = %s WHERE id = %s",
+                            ('2021-03-04 05:06:07.891', user.id))
+        user.invalidate_recordset(['create_date'])
+        self.partner.user_ids = user
+        order = self.make_order()
+        payload = mapping.build_evaluation_payload(order, self.make_tx(order), 'att-1')
+        self.assertEqual(payload['account'], {
+            'id': str(user.id), 'username': 'member@example.test',
+            'creationDateTime': '2021-03-04T05:06:07.891Z', 'accountIsActive': True})
+        self.assertNotEqual(payload['account']['creationDateTime'][:10], str(order.date_order)[:10])
+
+    def test_no_account_for_guest_checkout(self):
+        order = self.make_order()
+        order.partner_id.user_ids = self.env.ref('base.public_user')
+        payload = mapping.build_evaluation_payload(order, self.make_tx(order), 'att-1')
+        self.assertNotIn('account', payload)
+
+    def test_kount_datetime(self):
+        from datetime import datetime
+        self.assertEqual(mapping.kount_datetime(datetime(2019, 8, 24, 14, 15, 22)), '2019-08-24T14:15:22.000Z')
+        self.assertIsNone(mapping.kount_datetime(False))
+
     def test_public_ip_only(self):
         self.assertEqual(mapping.public_ipv4('8.8.8.8'), '8.8.8.8')
         for value in ('127.0.0.1', '10.0.0.1', '172.17.0.1', '::1', 'junk', None):

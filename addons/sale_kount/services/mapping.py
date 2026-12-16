@@ -75,6 +75,28 @@ def e123_phone(phone, country):
     return phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)
 
 
+def kount_datetime(value):
+    """UTC ISO 8601 with milliseconds, as Kount's date-time fields expect: 2019-08-24T14:15:22.000Z.
+    Odoo stores datetimes as naive UTC."""
+    if not value:
+        return None
+    return value.strftime('%Y-%m-%dT%H:%M:%S.') + f'{value.microsecond // 1000:03d}Z'
+
+
+def build_account(order):
+    """The registered user who placed the order, or None for a guest checkout. creationDateTime is
+    when the user's account (res.users) was created, never the order date."""
+    user = order.partner_id.user_ids[:1]
+    if not user or user._is_public():
+        return None
+    return {
+        'id': str(user.id),
+        'username': _clean(user.login, 64),
+        'creationDateTime': kount_datetime(user.create_date),
+        'accountIsActive': bool(user.active),
+    }
+
+
 def address(partner):
     return {
         'line1': _clean(partner.street),
@@ -169,17 +191,12 @@ def build_evaluation_payload(order, tx, attempt_id, *, channel='', device_sessio
     lines = product_lines(order)
     subtotal = sum(lines.mapped('price_subtotal'))
     tax = order.amount_tax
-    buyer_user = order.partner_id.user_ids[:1]
-    account = None
-    if buyer_user and not buyer_user._is_public():
-        account = {'id': str(buyer_user.id), 'username': _clean(buyer_user.login, 64),
-                   'accountIsActive': bool(buyer_user.active)}
     payload = {
         'merchantOrderId': order.name,
         'channel': channel or None,
         'deviceSessionId': device_session_id or None,
         'userIp': public_ipv4(user_ip),
-        'account': account,
+        'account': build_account(order),
         'items': build_items(order),
         'fulfillment': build_fulfillment(order),
         'transactions': [{
