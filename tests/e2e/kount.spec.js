@@ -30,6 +30,33 @@ function setKount(values) {
   ].join('\n') + '\n');
 }
 
+// The store's real Kount settings are saved before the tests and written back after them. The copy is
+// a private file on Odoo's data volume (it survives container restarts and holds the API key, so it
+// is never printed or copied out). A copy left by an interrupted run is restored before a new one.
+const KOUNT_TEST_FIELDS = ['kount_enabled', 'kount_client_id', 'kount_api_key', 'kount_test_double_url',
+  'kount_ddc_wait_ms'];
+const SNAPSHOT = '/var/lib/odoo/.kount_e2e_settings.json';
+
+function kountSettings(action) {
+  shell([
+    'import json, os',
+    `path, fields, action = ${JSON.stringify(SNAPSHOT)}, ${JSON.stringify(KOUNT_TEST_FIELDS)}, ${JSON.stringify(action)}`,
+    'w = env["website"].sudo().search([], limit=1, order="id")',
+    'def restore():',
+    '    with open(path) as fh:',
+    '        w.write(json.load(fh))',
+    '    env.cr.commit()',
+    '    env.registry.signal_changes()',
+    '    os.remove(path)',
+    'if os.path.exists(path):',
+    '    restore()',
+    'if action == "save":',
+    '    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)',
+    '    with os.fdopen(fd, "w") as fh:',
+    '        json.dump({f: w[f] for f in fields}, fh)',
+  ].join('\n') + '\n');
+}
+
 const stopStub = () => compose(['exec', '-T', 'web', 'sh', '-c',
   'test -f /tmp/kount_stub.pid && kill "$(cat /tmp/kount_stub.pid)"; rm -f /tmp/kount_stub.pid; true']);
 
@@ -40,14 +67,14 @@ test.beforeAll(() => {
   compose(['exec', '-T', 'web', 'rm', '-f', '/tmp/kount_stub_requests.jsonl']);
   compose(['exec', '-d', 'web', 'python3', '-c', fs.readFileSync(__dirname + '/kount_stub_server.py', 'utf8')
     .replace('sys.argv[1]', String(STUB_PORT))]);
+  kountSettings('save');
   setKount({KOUNT_ENABLED: 'true', KOUNT_CLIENT_ID: 'synthetic-client', KOUNT_API_KEY: 'c3ludGhldGljLWUyZQ',
     KOUNT_TEST_DOUBLE_URL: `http://127.0.0.1:${STUB_PORT}`, KOUNT_DDC_WAIT_MS: '1500'});
 });
 
 test.afterAll(() => {
-  setKount({KOUNT_ENABLED: 'false', KOUNT_CLIENT_ID: '', KOUNT_API_KEY: '', KOUNT_TEST_DOUBLE_URL: '',
-    KOUNT_DDC_WAIT_MS: '3000'});
   stopStub();
+  kountSettings('restore');
 });
 
 async function guestCheckout(page, email) {
