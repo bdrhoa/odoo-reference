@@ -80,8 +80,11 @@ register_webhook() {
         "    match = [h for h in hooks if h.get('url') == url]" \
         "    if match:" \
         "        hook_id = match[0]['webhookId']" \
-        "        p._send_api_request('PUT', '/rest/v1/webhooks/' + hook_id, json=body)" \
-        "        state = 'reused'" \
+        "        # Authorize.Net answers MISSING_DATA to an update that changes nothing." \
+        "        change = {k: v for k, v in body.items() if k != 'url' and (sorted(match[0].get(k) or []) if k == 'eventTypes' else match[0].get(k)) != v}" \
+        "        if change:" \
+        "            p._send_api_request('PUT', '/rest/v1/webhooks/' + hook_id, json=change)" \
+        "        state = 'updated' if change else 'reused'" \
         "    else:" \
         "        name = 'odoo_' + env.company.name.replace(' ', '_')" \
         "        hook_id = p._send_api_request('POST', '/rest/v1/webhooks', json=dict(body, name=''.join(c for c in name if c.isalnum() or c == '_')))['webhookId']" \
