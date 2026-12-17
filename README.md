@@ -95,7 +95,8 @@ References include [Odoo 20 requirements](https://www.odoo.com/documentation/20.
 Stay in the original Odoo directory. Run one store at a time because Docker bind-mounts the current checkout's configuration, scripts and add-ons.
 
 ```sh
-./poc new                # Switch to a fresh run and start it
+./poc new                # Switch to a fresh run from main and start it
+./poc new --from authorize  # Same, starting from poc/kount-run-authorize-net
 ./poc list               # Show IDs, ports and Docker status
 ./poc main               # Stop the run and start the baseline
 ./poc switch 121101      # Resume this example run with its original volumes
@@ -103,7 +104,7 @@ Stay in the original Odoo directory. Run one store at a time because Docker bind
 ./poc start 121101       # Alias for switch
 ```
 
-Each new branch starts at the current local main commit. The script creates a private environment, a Compose project and freshly seeded database and filestore volumes. It picks the next MMDD sequence and an available port starting at 8070. For explicit settings use `./poc new trial-2 --port 8171`. The branch is then `poc/kount-run-trial-2`. Nothing is fetched or pushed. Commit or stash changes before using the script to change branches.
+Each new branch starts at the current local main commit, or with `--from authorize` at the local tip of `poc/kount-run-authorize-net`. `--from base` is the default. The run's JSON record notes which base it used. The script creates a private environment, a Compose project and freshly seeded database and filestore volumes. It picks the next MMDD sequence and an available port starting at 8070. For explicit settings use `./poc new trial-2 --port 8171`. The branch is then `poc/kount-run-trial-2`. Nothing is fetched or pushed. Commit or stash changes before using the script to change branches.
 
 ### Environment selection
 
