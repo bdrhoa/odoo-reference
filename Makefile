@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := setup
-.PHONY: env setup init install seed start stop restart logs health reset rebuild test source tools
+.PHONY: env setup init install seed start stop restart logs health reset rebuild test source tools tunnel tunnel-status
 env:
 	python3 scripts/branch_env.py
 source: env
@@ -18,8 +18,14 @@ seed: env
 start: env
 	docker compose up -d --wait
 	$(MAKE) health
+	@sh scripts/tailscale.sh up || echo "Tailscale setup incomplete (see above). Retry with make tunnel."
 stop: env
+	@sh scripts/tailscale.sh down
 	docker compose stop
+tunnel: env
+	sh scripts/tailscale.sh up
+tunnel-status: env
+	sh scripts/tailscale.sh status
 restart: stop
 	$(MAKE) start
 logs: env

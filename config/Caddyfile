@@ -1,0 +1,25 @@
+# Caddy for the Authorize.Net store.
+{
+	# Only the two sites below; no port 80 redirect listener.
+	auto_https disable_redirects
+}
+
+# Local https for Accept.js (it refuses card data on http pages: E_WC_02).
+# The certificate comes from Caddy's local CA and is not trusted by browsers by default.
+https://localhost:8443 {
+	tls internal
+	reverse_proxy web:8069
+}
+
+# Webhook relay. Tailscale Funnel exposes this listener on the internet, so it forwards only
+# Authorize.Net webhook POSTs; the shop, login and admin answer 404 here.
+:8080 {
+	@webhook {
+		method POST
+		path /payment/authorize/webhook
+	}
+	handle @webhook {
+		reverse_proxy web:8069
+	}
+	respond 404
+}

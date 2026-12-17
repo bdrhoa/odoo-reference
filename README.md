@@ -58,7 +58,14 @@ AUTHORIZE_SIGNATURE_KEY=...
 
 Then run `make seed && make start`. The seed fetches the public client key from the sandbox and publishes the provider. `make test` then also pays with the sandbox test card 4111 1111 1111 1111 and captures or voids the authorization through Odoo. Without the keys those two browser cases are skipped and only the configuration check runs. Webhooks need a public URL, so they are not set up for this loopback store.
 
-Accept.js refuses card data on any page that is not served over https (`E_WC_02: A HTTPS connection is required`), including localhost. This branch therefore adds a Caddy proxy service that serves the store at [https://localhost:8443/shop](https://localhost:8443/shop) (`HTTPS_PORT` in `.env` changes the port) with a certificate from Caddy's own local CA, and turns on Odoo's `proxy_mode`. Pay with Authorize.Net through that address. Browsers warn about the untrusted certificate; accept it for this local store only. The CA is regenerated when the proxy container is recreated. Plain http on the usual port still works for everything else, and the sandbox browser tests use the https address.
+Accept.js refuses card data on any page that is not served over https (`E_WC_02: A HTTPS connection is required`), including localhost. Never pay on the plain `http://localhost:<PORT>` address. This branch serves the store two ways:
+
+- **Tailnet (preferred):** when Tailscale is connected, `make start` (and so `./poc new` and `./poc switch`) runs `scripts/tailscale.sh up`. Tailscale Serve publishes the store at `https://<machine>.<tailnet>.ts.net:8443/shop` with a trusted certificate, reachable only from your own tailnet devices. It prints the address.
+- **Local:** a Caddy service serves [https://localhost:8443/shop](https://localhost:8443/shop) (`HTTPS_PORT` changes the port) with a certificate from Caddy's own local CA. Browsers warn; accept it for this local store only. Odoo runs with `proxy_mode` so both proxies get https links.
+
+Webhooks: the same `up` step opens Tailscale Funnel on public port 10000 to the Caddy relay (`WEBHOOK_RELAY_PORT`, default 9443), which forwards only `POST /payment/authorize/webhook` and answers 404 for everything else. Port 443 is left for the Kount branches' Funnel. It then registers that URL as an Authorize.Net webhook for the six payment events (or reuses an existing one with the same URL) and saves the webhook ID in Odoo, which Odoo requires along with the HMAC signature. `make tunnel` reruns the setup, `make tunnel-status` checks each address, and `make stop` removes this store's Serve and Funnel entries. One store runs at a time, so `up` repoints both entries at the current checkout.
+
+Known issue (17 December 2026): Authorize.Net creates the notifications but they stay `RetryPending`, and nothing reaches the relay on port 10000. Either Authorize.Net does not deliver to non-443 ports or the Funnel port is unreachable from outside. Payments do not depend on webhooks: Odoo reads the result from the API response.
 
 ## Operations
 
