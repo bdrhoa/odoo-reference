@@ -44,6 +44,20 @@ Demo has no separate decline choice. Use Error for the unsuccessful processing p
 
 As administrator open [developer mode](http://localhost:8069/odoo?debug=1), then Website → Configuration → Payment Transactions. Match the reference to the sales order. On an authorized transaction use Capture or Void. Enter the capture amount in the wizard. For a captured payment use Refund and specify the amount. Pending Demo transactions expose Authorize, Cancel and Set to Error. Inspect related transactions for partial amounts. A void or refund does not by itself undo the confirmed order or its warehouse work. Manage the order in Sales and deliveries in Inventory. In Odoo 20 capture, void and refund queue the provider response and a processing cron applies it, so states change a moment after the button. Demo is in test mode (Live off) with express checkout and saved methods off. Standard payment provider settings remain available.
 
+## Authorize.Net (branch poc/kount-run-authorize-net)
+
+This branch also installs Odoo's `payment_authorize` module. The seed configures Authorize.Net in test mode (Live off, requests go to `apitest.authorize.net` and Accept.js loads from `jstest.authorize.net`). It uses USD only, manual capture, sequence 1 so it is listed before Demo, and card payments only. ACH Direct Debit is disabled because it cannot be captured manually, and Authorize.Net captures only full amounts. Demo stays published for the regression suite.
+
+The provider stays unpublished until you add an Authorize.Net **sandbox** account to this branch's private environment file (`.git/odoo-runs/run-authorize-net.env`, the target of `.env`):
+
+```sh
+AUTHORIZE_LOGIN_ID=...
+AUTHORIZE_TRANSACTION_KEY=...
+AUTHORIZE_SIGNATURE_KEY=...
+```
+
+Then run `make seed && make start`. The seed fetches the public client key from the sandbox and publishes the provider. `make test` then also pays with the sandbox test card 4111 1111 1111 1111 and captures or voids the authorization through Odoo. Without the keys those two browser cases are skipped and only the configuration check runs. Webhooks need a public URL, so they are not set up for this loopback store.
+
 ## Operations
 
 | Command | Effect |

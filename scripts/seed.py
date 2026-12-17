@@ -35,6 +35,25 @@ env['website'].search([], limit=1).write(dict(name='Alder Office Supply',
 env.ref('payment.payment_provider_demo').write(dict(is_live=False, active=True, is_published=True,
     capture_manually=True, allow_express_checkout=False, allow_tokenization=False))
 
+# Authorize.Net in sandbox (test) mode with manual capture, listed before Demo. It is published
+# only when the local .env supplies sandbox credentials; Odoo then fetches the public client key.
+authorize = env.ref('payment.payment_provider_authorize')
+credentials = dict(authorize_login=os.environ.get('AUTHORIZE_LOGIN_ID', ''),
+                   authorize_transaction_key=os.environ.get('AUTHORIZE_TRANSACTION_KEY', ''),
+                   authorize_signature_key=os.environ.get('AUTHORIZE_SIGNATURE_KEY', ''))
+configured = all(credentials.values())
+# ACH Direct Debit cannot be captured manually, so only cards stay enabled.
+authorize.payment_method_ids.filtered(lambda m: m.code == 'ach_direct_debit').active = False
+authorize.write(dict(credentials if configured else {}, is_live=False, active=True,
+    is_published=configured, capture_manually=True, allow_express_checkout=False,
+    allow_tokenization=False, sequence=1,
+    available_currency_ids=[Command.set([env.ref('base.USD').id])]))
+if configured:
+    authorize.action_update_merchant_details()
+    print('Authorize.Net sandbox configured for', authorize.available_currency_ids.mapped('name'))
+else:
+    print('Authorize.Net installed but unpublished: set AUTHORIZE_* in .env and rerun make seed')
+
 for login, name in [('alex', 'Alex Grove'), ('sam', 'Sam Reed')]:
     email = login + '@example.test'
     user = ensure(login, 'res.users', name=name, login=email, email=email,

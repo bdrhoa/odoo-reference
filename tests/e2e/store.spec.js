@@ -84,6 +84,9 @@ for (const [scenario, outcome] of Object.entries({
     await page.waitForURL('**/shop/payment**');
     await page.waitForLoadState('networkidle');
     await expect(body).toContainText(total);
+    // Pick Demo explicitly when another provider (Authorize.Net) is also offered.
+    const demo = page.locator('input[name=o_payment_radio][data-provider-code=demo]');
+    if (await demo.count() && !(await demo.isChecked())) await demo.check({force:true});
     await page.locator('#customer_input').fill('Sample123');
     await page.locator('#simulated_payment_state').selectOption(outcome);
     await Promise.all([

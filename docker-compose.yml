@@ -25,6 +25,10 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
       SHOPPER_PASSWORD: ${SHOPPER_PASSWORD:?}
       STORE_PORT: ${PORT:-8069}
+      # Authorize.Net sandbox account (optional). Leave empty to keep the provider unpublished.
+      AUTHORIZE_LOGIN_ID: ${AUTHORIZE_LOGIN_ID:-}
+      AUTHORIZE_TRANSACTION_KEY: ${AUTHORIZE_TRANSACTION_KEY:-}
+      AUTHORIZE_SIGNATURE_KEY: ${AUTHORIZE_SIGNATURE_KEY:-}
     ports:
       - "127.0.0.1:${PORT:-8069}:8069"
     volumes:
