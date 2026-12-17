@@ -90,7 +90,7 @@ Stay in the original Odoo directory. Run one store at a time because Docker bind
 ./poc start 121101       # Alias for switch
 ```
 
-Each new branch starts at the current local main commit, or with `--from authorize` at the local tip of `poc/kount-run-authorize-net`. `--from base` is the default. The run's JSON record notes which base it used. The script creates a private environment, a Compose project and freshly seeded database and filestore volumes. It picks the next MMDD sequence and an available port starting at 8070. For explicit settings use `./poc new trial-2 --port 8171`. The branch is then `poc/kount-run-trial-2`. Nothing is fetched or pushed. Commit or stash changes before using the script to change branches.
+Each new branch starts at the current local main commit, or with `--from authorize` at the local tip of `poc/kount-run-authorize-net`. `--from base` is the default. The run's JSON record notes which base it used. Non-empty `AUTHORIZE_*` settings in the base branch's private env file are copied into the new run's env file, so a run from `--from authorize` keeps the sandbox account. The script creates a private environment, a Compose project and freshly seeded database and filestore volumes. It picks the next MMDD sequence and an available port starting at 8070. For explicit settings use `./poc new trial-2 --port 8171`. The branch is then `poc/kount-run-trial-2`. Nothing is fetched or pushed. Commit or stash changes before using the script to change branches.
 
 ### Environment selection
 

@@ -55,6 +55,25 @@ def base_commit(base):
     return branch, sha
 
 
+def copy_authorize_settings(registry, source, target):
+    """Copy AUTHORIZE_* lines from the base branch's private env into the new run's env.
+
+    Values are never printed. Returns the copied variable names.
+    """
+    if source == 'main':
+        env_file = registry / 'main.env'
+    else:
+        env_file = registry / ('run-' + source[len(branch_env.PREFIX):] + '.env')
+    if not env_file.is_file():
+        return []
+    lines = [line for line in env_file.read_text().splitlines()
+             if re.fullmatch(r'AUTHORIZE_[A-Z0-9_]+=.*', line) and line.split('=', 1)[1]]
+    if lines:
+        with target.open('a') as f:
+            f.write(''.join(line + '\n' for line in lines))
+    return [line.split('=', 1)[0] for line in lines]
+
+
 def free_port(port, runs):
     reserved = {r['port'] for r in runs.values()} | {8069}
     for candidate in [port] if port is not None else range(8070, 9000):
@@ -96,6 +115,9 @@ def create(args, runs, registry):
     project = 'odoo20-poc-' + name + '-' + secrets.token_hex(6)
     output('docker', 'info', '--format', '{{.ServerVersion}}')
     branch_env.generate(registry / f'run-{name}.env', project, port)
+    copied = copy_authorize_settings(registry, source, registry / f'run-{name}.env')
+    if copied:
+        print(f'Copied {", ".join(copied)} from {source}', flush=True)
     record = dict(project=project, port=port, created=dt.datetime.now(dt.timezone.utc).isoformat(),
                   baseline=sha, base=args.base, source=source)
     with (registry / (name + '.json')).open('x') as f:
