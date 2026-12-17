@@ -152,7 +152,7 @@ def resources(name, project):
             if kind == 'container':
                 check(labels.get(LABEL + 'project.working_dir') == str(ROOT),
                       'Unexpected checkout for ' + project)
-                check(labels.get(LABEL + 'service') in ('db', 'web'), 'Unexpected service')
+                check(bool(labels.get(LABEL + 'service')), 'Unlabeled service')
                 active = item['State']['Status'] not in ('created', 'exited', 'dead')
             else:
                 key = labels.get(LABEL + kind)

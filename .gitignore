@@ -8,3 +8,5 @@ playwright-report/
 *.log
 __pycache__/
 .DS_Store
+addons/sale_kount/static/lib/
+.kount-tunnel/
