@@ -6,6 +6,12 @@ const {randomUUID} = require('node:crypto');
 const sandbox = ['AUTHORIZE_LOGIN_ID', 'AUTHORIZE_TRANSACTION_KEY', 'AUTHORIZE_SIGNATURE_KEY']
   .every(key => process.env[key]);
 
+test.afterEach(async ({page}, info) => {
+  if (info.status !== 'passed' && page) {
+    require('node:fs').writeFileSync(info.outputPath('page.txt'), await page.locator('body').innerText().catch(() => ''));
+  }
+});
+
 function shell(code) {
   return execFileSync('docker', ['compose', 'exec', '-T', 'web', '/entrypoint.sh', 'odoo', 'shell',
     '-d', 'reference', '--no-http', '--log-level=error'], {input: code, encoding: 'utf8'});
@@ -30,6 +36,9 @@ print('PROVIDER OK', p.is_published)
   expect(result).toContain('PROVIDER OK');
 });
 
+test.describe('sandbox card', () => {
+  // Accept.js only tokenizes cards on https pages, so these go through the Caddy proxy.
+  test.use({baseURL: 'https://localhost:' + (process.env.HTTPS_PORT || 8443), ignoreHTTPSErrors: true});
 for (const scenario of ['capture', 'void']) {
   test(`authorize.net sandbox card ${scenario}`, async ({page}) => {
     test.skip(!sandbox, 'Set AUTHORIZE_* sandbox credentials in .env and rerun make seed');
@@ -96,3 +105,4 @@ print('VERIFIED', order.name, tx.reference, tx.provider_reference, tx.state)
     expect(result).toContain('VERIFIED');
   });
 }
+});

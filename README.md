@@ -58,6 +58,8 @@ AUTHORIZE_SIGNATURE_KEY=...
 
 Then run `make seed && make start`. The seed fetches the public client key from the sandbox and publishes the provider. `make test` then also pays with the sandbox test card 4111 1111 1111 1111 and captures or voids the authorization through Odoo. Without the keys those two browser cases are skipped and only the configuration check runs. Webhooks need a public URL, so they are not set up for this loopback store.
 
+Accept.js refuses card data on any page that is not served over https (`E_WC_02: A HTTPS connection is required`), including localhost. This branch therefore adds a Caddy proxy service that serves the store at [https://localhost:8443/shop](https://localhost:8443/shop) (`HTTPS_PORT` in `.env` changes the port) with a certificate from Caddy's own local CA, and turns on Odoo's `proxy_mode`. Pay with Authorize.Net through that address. Browsers warn about the untrusted certificate; accept it for this local store only. The CA is regenerated when the proxy container is recreated. Plain http on the usual port still works for everything else, and the sandbox browser tests use the https address.
+
 ## Operations
 
 | Command | Effect |

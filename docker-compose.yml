@@ -41,6 +41,16 @@ services:
       interval: 10s
       timeout: 8s
       retries: 18
+  https:
+    # Accept.js refuses card data on plain HTTP pages (E_WC_02), so Authorize.Net checkout uses
+    # this TLS proxy. Its certificate comes from Caddy's local CA, which is not trusted by default.
+    image: caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    command: caddy reverse-proxy --from https://localhost:8443 --to web:8069 --internal-certs --disable-redirects
+    depends_on:
+      web:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${HTTPS_PORT:-8443}:8443"
 volumes:
   database:
   filestore:
