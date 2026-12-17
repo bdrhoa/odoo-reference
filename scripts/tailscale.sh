@@ -11,8 +11,9 @@
 # Internet (Tailscale Funnel), webhook only:
 #   https://<machine>.<tailnet>.ts.net:$TS_WEBHOOK_PORT -> 127.0.0.1:$WEBHOOK_RELAY_PORT
 #   -> Caddy relay (POST /payment/authorize/webhook only, everything else 404) -> Odoo
-# Port 443 is left alone for the Kount branches' Funnel. One store runs at a time, so `up`
-# repoints both entries at the store of the current checkout.
+# Authorize.Net delivers webhooks only to port 443 (notifications to :10000 stayed RetryPending),
+# so the webhook takes 443. The Kount branches' Funnel uses 443 too: one store runs at a time,
+# `up` repoints both entries at the current checkout and `down` (make stop) releases them.
 set -eu
 cd "$(dirname "$0")/.."
 test -f .env || { echo "Run make env first" >&2; exit 1; }
@@ -20,7 +21,7 @@ setting() { sed -n "s/^$1=//p" .env | tail -1; }
 PORT=$(setting PORT); PORT=${PORT:-8069}
 RELAY=$(setting WEBHOOK_RELAY_PORT); RELAY=${RELAY:-9443}
 TS_STORE_PORT=${TS_STORE_PORT:-8443}
-TS_WEBHOOK_PORT=${TS_WEBHOOK_PORT:-10000}
+TS_WEBHOOK_PORT=${TS_WEBHOOK_PORT:-443}
 WEBHOOK_PATH=/payment/authorize/webhook
 TS=${TAILSCALE:-$(command -v tailscale || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)}
 
@@ -46,6 +47,10 @@ except Exception: d = {}
 key = f"{host}:{port}"
 proxy = (((d.get("Web") or {}).get(key) or {}).get("Handlers") or {}).get("/", {}).get("Proxy", "")
 print(proxy.rstrip("/") or "-", "funnel" if (d.get("AllowFunnel") or {}).get(key) else "tailnet")' "$1" "$2"
+}
+
+public_origin() {
+    if [ "$TS_WEBHOOK_PORT" = 443 ]; then echo "https://$DNS"; else echo "https://$DNS:$TS_WEBHOOK_PORT"; fi
 }
 
 connected() {
@@ -96,6 +101,10 @@ up() {
     fi
     "$TS" serve --bg --yes --https="$TS_STORE_PORT" "http://127.0.0.1:$PORT" >/dev/null
     # Without Funnel allowed in the tailnet policy the CLI prints a link and waits: give it 20 s.
+    set -- $(ts_entry "$DNS" "$TS_WEBHOOK_PORT")
+    if [ "$1" != - ] && [ "$1" != "http://127.0.0.1:$RELAY" ]; then
+        echo "Taking public port $TS_WEBHOOK_PORT for the webhook (was $1, $2)"
+    fi
     log=$(mktemp)
     "$TS" funnel --bg --yes --https="$TS_WEBHOOK_PORT" "http://127.0.0.1:$RELAY" > "$log" 2>&1 &
     pid=$!
@@ -111,7 +120,7 @@ up() {
         return 1
     fi
     rm -f "$log"
-    hook="https://$DNS:$TS_WEBHOOK_PORT$WEBHOOK_PATH"
+    hook="$(public_origin)$WEBHOOK_PATH"
     result=$(register_webhook "$hook")
     echo "Store (tailnet only, trusted https): https://$DNS:$TS_STORE_PORT/shop"
     echo "Webhook (internet, POST only):       $hook"
@@ -134,8 +143,8 @@ status() {
     check "GET store on tailnet" 200 "https://$DNS:$TS_STORE_PORT/shop" || ok=1
     # Odoo acknowledges an empty notification with 200; the relay must refuse anything else.
     check "POST webhook via Funnel" 200 -X POST -H 'Content-Type: application/json' --data '{}' \
-        "https://$DNS:$TS_WEBHOOK_PORT$WEBHOOK_PATH" || ok=1
-    check "GET /web/login via Funnel" 404 "https://$DNS:$TS_WEBHOOK_PORT/web/login" || ok=1
+        "$(public_origin)$WEBHOOK_PATH" || ok=1
+    check "GET /web/login via Funnel" 404 "$(public_origin)/web/login" || ok=1
     return $ok
 }
 
