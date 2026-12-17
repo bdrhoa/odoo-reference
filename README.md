@@ -1,6 +1,6 @@
 # Alder Office Supply
 
-A local US retail store built with Odoo 19 Community. Odoo serves the catalog, checkout, customer portal and Sales application. PostgreSQL 16 stores business records. Two project volumes retain the database and Odoo data, including attachments. Only Odoo publishes a host port, on IPv4 loopback. The default Compose project is `odoo19-reference`.
+A local US retail store built with Odoo 20 Community. Odoo serves the catalog, checkout, customer portal and Sales application. PostgreSQL 16 stores business records. Two project volumes retain the database and Odoo data, including attachments. Only Odoo publishes a host port, on IPv4 loopback. The default Compose project is `odoo20-reference`.
 
 ## Start here
 
@@ -37,12 +37,12 @@ The homepage opens the catalog. Try the $8 Storage Box, $10 Desk Pad, $24 Desk O
 | --- | --- |
 | Successful | Payment authorized, sales order confirmed and outgoing delivery created. Capture is manual. |
 | Pending | Payment waits for approval. Quotation stays unconfirmed. |
-| Cancelled | Transaction cancelled, quotation stays unconfirmed. |
-| Error | Processing error, quotation stays unconfirmed. |
+| Cancelled | Transaction cancelled, quotation stays unconfirmed. Returns to the payment step with "Payment was not successful". |
+| Error | Processing error, quotation stays unconfirmed. Returns to the payment step with the error message. |
 
 Demo has no separate decline choice. Use Error for the unsuccessful processing path. A cancelled checkout and a void after authorization are different operations.
 
-As administrator open [developer mode](http://localhost:8069/odoo?debug=1), then Website → Configuration → Payment Transactions. Match the reference to the sales order. On an authorized transaction use Capture or Void. Enter the capture amount in the wizard. For a captured payment use Refund and specify the amount. Pending Demo transactions expose Authorize, Cancel and Set to Error. Inspect related transactions for partial amounts. A void or refund does not by itself undo the confirmed order or its warehouse work. Manage the order in Sales and deliveries in Inventory. Demo is in Test Mode with express checkout and saved methods off. Standard payment provider settings remain available.
+As administrator open [developer mode](http://localhost:8069/odoo?debug=1), then Website → Configuration → Payment Transactions. Match the reference to the sales order. On an authorized transaction use Capture or Void. Enter the capture amount in the wizard. For a captured payment use Refund and specify the amount. Pending Demo transactions expose Authorize, Cancel and Set to Error. Inspect related transactions for partial amounts. A void or refund does not by itself undo the confirmed order or its warehouse work. Manage the order in Sales and deliveries in Inventory. In Odoo 20 capture, void and refund queue the provider response and a processing cron applies it, so states change a moment after the button. Demo is in test mode (Live off) with express checkout and saved methods off. Standard payment provider settings remain available.
 
 ## Operations
 
@@ -74,7 +74,7 @@ Under `upstream/odoo/addons/` see `website_sale/controllers/`, `website_sale/vie
 - First visits compile assets. If Chromium is missing run `make tools`. If repeat purchases run out of available stock replenish it in Inventory.
 - SMTP points to closed loopback port 1 in the web container. Mail delivery errors are expected. Use the portal and Sales for confirmation. Keep the mail queue isolated because it can contain messages from earlier tests. No production mail, real payment processing or live shipping rates are configured. This local development stack uses a privileged database role and is unsuitable for public exposure.
 
-References include [Odoo 19 requirements](https://www.odoo.com/documentation/19.0/administration/on_premise/source.html), [official container configuration](https://github.com/docker-library/docs/blob/master/odoo/README.md) and [Demo payments](https://www.odoo.com/documentation/19.0/applications/finance/payment_providers/demo.html).
+References include [Odoo 20 requirements](https://www.odoo.com/documentation/20.0/administration/on_premise/source.html), [official container configuration](https://github.com/docker-library/docs/blob/master/odoo/README.md) and [Demo payments](https://www.odoo.com/documentation/20.0/applications/finance/payment_providers/demo.html).
 
 ## POC branches in one checkout
 

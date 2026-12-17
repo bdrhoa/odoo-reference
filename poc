@@ -37,7 +37,7 @@ def load_runs(registry):
     for path in registry.glob('*.json'):
         name = run_id(path.stem)
         data = json.loads(path.read_text())
-        check(re.fullmatch('odoo19-poc-' + name + '-[0-9a-f]{12}', data['project']),
+        check(re.fullmatch(branch_env.POC_PROJECT + name + '-[0-9a-f]{12}', data['project']),
               f'Invalid project in {path}')
         runs[name] = data
     return runs
@@ -80,7 +80,7 @@ def create(args, runs, registry):
           not output('git', 'branch', '--list', branch), 'Run already exists. Use a fresh ID.')
     prepare_switch()
     port = free_port(args.port, runs)
-    project = 'odoo19-poc-' + name + '-' + secrets.token_hex(6)
+    project = 'odoo20-poc-' + name + '-' + secrets.token_hex(6)
     sha = output('git', 'rev-parse', '--verify', 'refs/heads/main^{commit}')
     output('docker', 'info', '--format', '{{.ServerVersion}}')
     branch_env.generate(registry / f'run-{name}.env', project, port)

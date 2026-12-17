@@ -1,8 +1,7 @@
 """Run inside odoo shell with an exclusive setup window."""
-import base64
 import os
 from odoo import Command
-from odoo.tools import file_open
+from odoo.tools import BinaryBytes, file_open
 
 env = env(context=dict(env.context, no_reset_password=True, tracking_disable=True))
 us = env.ref('base.us')
@@ -28,12 +27,12 @@ env.company.write(dict(address, name='Alder Office Supply', street='120 Sample P
 env.ref('base.user_admin').write(dict(login='admin@example.test', email='admin@example.test',
                                       password=os.environ['ADMIN_PASSWORD']))
 params = env['ir.config_parameter']
-params.set_param('web.base.url', 'http://localhost:' + os.environ['STORE_PORT'])
-params.set_param('web.base.url.freeze', 'True')
-params.set_param('auth_signup.invitation_scope', 'b2c')
+params.set_str('web.base.url', 'http://localhost:' + os.environ['STORE_PORT'])
+params.set_bool('web.base.url.freeze', True)
+params.set_str('auth_signup.invitation_scope', 'b2c')
 env['website'].search([], limit=1).write(dict(name='Alder Office Supply',
     homepage_url='/shop', account_on_checkout='optional', auth_signup_uninvited='b2c'))
-env.ref('payment.payment_provider_demo').write(dict(state='test', is_published=True,
+env.ref('payment.payment_provider_demo').write(dict(is_live=False, active=True, is_published=True,
     capture_manually=True, allow_express_checkout=False, allow_tokenization=False))
 
 for login, name in [('alex', 'Alex Grove'), ('sam', 'Sam Reed')]:
@@ -68,7 +67,7 @@ for i, (name, price, category, image, description) in enumerate(products):
         product = ensure('item%d' % i, 'product.template', name=name, list_price=price,
             public_categ_ids=[Command.set([categories[category].id])],
             description_sale=description, description_ecommerce='<p>' + description + '</p>',
-            image_1920=base64.b64encode(stream.read()), is_storable=True,
+            image_1920=BinaryBytes(stream.read()), is_storable=True,
             taxes_id=[Command.set([tax.id])], is_published=True)
     if name == 'Desk Organizer' and not product.attribute_line_ids:
         attr = ensure('size', 'product.attribute', name='Size')

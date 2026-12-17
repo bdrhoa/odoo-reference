@@ -16,11 +16,17 @@ test.afterEach(async ({page}, info) => {
 async function address(page, street, email) {
   await page.waitForLoadState('networkidle');
   await page.locator('select[name=country_id]').selectOption({label:'United States'});
+  // Odoo 20 re-renders the address fields after a country change; wait before typing.
+  await page.waitForLoadState('networkidle');
   await page.locator('select[name=state_id]').selectOption({label:'Idaho'});
+  await page.waitForLoadState('networkidle');
   const fields = {name:'Casey Birch', street, email, phone:'208-555-0143', city:'Boise', zip:'83702'};
   for (const [key,value] of Object.entries(fields)) {
     const field = page.locator('input[name='+key+']:visible');
-    if (await field.count() && await field.isEditable()) await field.fill(value);
+    if (await field.count() && await field.isEditable()) {
+      await field.fill(value);
+      await expect(field).toHaveValue(value);
+    }
   }
   await page.locator('[name=website_sale_main_button]:visible').click();
   await page.waitForURL('**/shop/checkout**');
@@ -49,7 +55,7 @@ for (const [scenario, outcome] of Object.entries({
     await page.waitForLoadState('networkidle');
     await expect(page.locator('h1').first()).toContainText('Desk Pad');
     await expect(body).toHaveAttribute('is-ready', 'true', {timeout: 30000});
-    await page.locator('#add_to_cart').click();
+    await page.locator('button[name=add_to_cart]:visible').click();
     await expect(page.getByText('View cart',{exact:true}).first()).toBeVisible();
     await page.goto('/shop/cart');
     await page.waitForLoadState('networkidle');
@@ -81,17 +87,20 @@ for (const [scenario, outcome] of Object.entries({
     await page.locator('#customer_input').fill('Sample123');
     await page.locator('#simulated_payment_state').selectOption(outcome);
     await Promise.all([
-      page.waitForResponse(r => r.url().endsWith('/payment/status/poll') && r.ok()),
+      page.waitForResponse(r => r.url().endsWith('/payment/process') && r.ok()),
       page.getByText('Pay now',{exact:true}).first().click(),
     ]);
     await page.waitForURL(/\/shop\/(confirmation|payment\/validate)|\/payment\/status/);
     if (outcome==='done') {
       await page.waitForURL('**/shop/confirmation');
       await expect(body).toContainText('Your payment has been authorized');
+    } else if (outcome==='pending') {
+      await expect(body).toContainText('waiting for approval');
     } else {
-      const messages = {cancel:'payment has been cancelled', error:/An error occurred|demo payment status: error/,
-                        pending:'waiting for approval'};
-      await expect(body).toContainText(messages[outcome]);
+      // Odoo 20 returns failed payments to the payment step with the reason in a transient toast.
+      await page.waitForURL(/\/shop\/payment\?.*payment_msg=/);
+      const message = new URL(page.url()).searchParams.get('payment_msg');
+      expect(message).toMatch({cancel:/Payment was not successful/, error:/demo payment status: error/}[outcome]);
     }
     const input = JSON.stringify({scenario, outcome, line, email});
     const result = compose(['exec','-T','web','/entrypoint.sh','odoo','shell','-d','reference',

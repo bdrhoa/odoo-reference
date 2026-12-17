@@ -2,6 +2,14 @@
 
 The default project `odoo19-reference` serves [Alder Office Supply](http://localhost:8069/) on this Mac. Use [README.md](README.md) for credentials, commands and checkout instructions. No Git remote is configured.
 
+## Odoo 20 upgrade · 17 December 2026
+
+The store now runs `odoo:20.0` (Server 20.0-20261215) in Compose project `odoo20-reference` on port 8069. Odoo Community has no 19→20 database migration, so the store was rebuilt from the seed in new volumes. The Odoo 19 volumes `odoo19-reference_database` and `odoo19-reference_filestore` are untouched, and the Odoo 19 source copy moved to `../odoo19-upstream-archive/upstream`. Existing POC branches keep their Odoo 19 images and `odoo19-poc-` projects; new runs get `odoo20-poc-` projects.
+
+Script changes for Odoo 20: `ir.config_parameter` uses typed `set_str`/`set_bool`; `payment.provider.state` became `is_live` (plus `active`); binary fields take `BinaryBytes` instead of base64. Test changes: the product button is `button[name=add_to_cart]`; the status page calls `/payment/process` and listens on the bus instead of polling; cancelled and errored payments return to `/shop/payment` with a `payment_msg` toast; country changes re-render address fields; capture, void and refund queue `payment.data` that `tests/check.py` now drains before asserting. `make test` passed 8/8 twice, including after a repeat seed.
+
+The version table below records the original Odoo 19 build.
+
 ## Version record
 
 | Component | Observed version |

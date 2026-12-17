@@ -1,9 +1,28 @@
+import time
 # Executed by the Playwright worker in the running server's Odoo shell.
 line = env['sale.order.line'].browse(case['line']).exists()
 order = line.order_id
 tx = order.transaction_ids.ensure_one()
 scenario = case['scenario']
 member = scenario == 'registered'
+
+
+def process():
+    # Odoo 20 records provider responses as payment.data and applies them in the processing
+    # cron. Commit the queued data, trigger the cron and wait until the queue drains, whether
+    # this shell or the server's own cron worker processes it.
+    for _ in range(30):
+        env.cr.commit()
+        env['payment.transaction']._run_processing()
+        env.cr.commit()
+        env.invalidate_all()
+        if not env['payment.data'].search_count([]):
+            return
+        assert not env['payment.data'].search_count([('errored', '=', True)]), 'payment data errored'
+        time.sleep(1)
+    raise AssertionError('payment data still pending')
+
+
 expected = 'authorized' if case['outcome'] == 'done' else case['outcome']
 print(order.name, order.state, tx.reference, tx.state, tx.amount)
 assert order.partner_id.email == case['email']
@@ -23,6 +42,7 @@ else:
 
 if scenario == 'registered':
     tx.action_void()
+    process()
     assert tx.state == 'cancel', tx.state
 elif scenario in ('capture', 'partial'):
     action = tx.action_capture()
@@ -30,16 +50,19 @@ elif scenario in ('capture', 'partial'):
     if scenario == 'partial':
         wizard.amount_to_capture = 10
     wizard.action_capture()
+    process()
     print('Capture', tx.state, [(c.state, c.amount) for c in tx.child_transaction_ids])
     if scenario == 'partial':
         assert tx.state == 'authorized'
         assert tx.child_transaction_ids.state == 'done' and tx.child_transaction_ids.amount == 10
         tx.action_void()
+        process()
         assert any(c.state == 'cancel' and c.amount == 26.2 for c in tx.child_transaction_ids)
     else:
         assert tx.state == 'done'
         tx.action_refund(amount_to_refund=5)
         tx.action_refund(amount_to_refund=31.2)
+        process()
         refunds = tx.child_transaction_ids.filtered(lambda c: c.operation == 'refund')
         assert sorted(refunds.mapped('amount')) == [-31.2, -5]
         assert all(c.state == 'done' for c in refunds)

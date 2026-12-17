@@ -9,7 +9,9 @@ import subprocess
 import sys
 
 PREFIX = 'poc/kount-run-'
-BASE = 'odoo19-reference'
+BASE = 'odoo20-reference'
+# Runs created before the Odoo 20 upgrade keep their odoo19-poc- projects.
+POC_PROJECT = 'odoo(?:19|20)-poc-'
 
 
 def git(*args):
@@ -60,7 +62,7 @@ def project_for(path):
     name = match[1]
     record = json.loads((path.parent / (name + '.json')).read_text())
     project = record['project']
-    if not re.fullmatch('odoo19-poc-' + name + '-[0-9a-f]{12}', project):
+    if not re.fullmatch(POC_PROJECT + name + '-[0-9a-f]{12}', project):
         raise ValueError('Invalid project registration')
     return project
 
@@ -130,7 +132,7 @@ if __name__ == '__main__':
             select(initialize=True)
             project = project_for(Path('.env').resolve())
             override = os.getenv('COMPOSE_PROJECT_NAME', project)
-            if override != project and (project != BASE or override.startswith('odoo19-poc-')):
+            if override != project and (project != BASE or re.match(POC_PROJECT, override)):
                 raise ValueError('Unset COMPOSE_PROJECT_NAME before using this branch')
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         sys.exit(str(exc))
