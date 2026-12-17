@@ -126,7 +126,8 @@ def create(args, runs, registry):
     checkout(branch, project, sha)
     for target in ('tools', 'init', 'seed', 'start'):
         subprocess.run(['make', target], env=run_env(), check=True)
-    print(f'Run {name} ready at http://localhost:{port}/shop. Run make test here.')
+    print(f'Run {name} ready on port {port}. Use the store address printed above (an https one on '
+          'Authorize.Net runs, where plain http cannot take cards). Run make test here.')
 
 
 def prepare_switch():
